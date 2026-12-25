@@ -138,6 +138,135 @@ function listOrders(userId) {
     return adminView ? result.map(order => ({ ...order, allowed_statuses: orderTransitions[order.status] })) : result;
 }
 
+async function checkoutOrder(req, res) {
+    const data = await body(req);
+    const name = string(data.name, 'Имя', 2, 50);
+    const email = string(data.email, 'Электронная почта', 5, 100).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Укажите корректный адрес почты.');
+    const s = session(req);
+    const userId = s?.user_id ?? null;
+    const target = userId ? accountCart : guestCart;
+    const owner = userId ?? s?.token_hash;
+    db.exec('BEGIN IMMEDIATE');
+    let order;
+    try {
+        const { items, total } = getCart(owner, target);
+        if (!items.length) fail(409, 'Добавьте игры в корзину.');
+        if (data.total !== total) fail(409, 'Сумма изменилась. Проверьте корзину перед оформлением.');
+        const reserve = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?');
+        for (const item of items) {
+            if (!reserve.run(item.quantity, item.id, item.quantity).changes) {
+                fail(409, 'Недостаточно экземпляров игры «' + item.name + '». Проверьте корзину.');
+            }
+        }
+        const result = db.prepare('INSERT INTO orders (user_id, customer_name, customer_email, total, stock_reserved) VALUES (?, ?, ?, ?, 1)').run(userId, name, email, total);
+        const id = Number(result.lastInsertRowid);
+        const addItem = db.prepare('INSERT INTO order_items (order_id, product_id, name, quantity, price) VALUES (?, ?, ?, ?, ?)');
+        for (const item of items) addItem.run(id, item.id, item.name, item.quantity, item.price);
+        db.prepare(`DELETE FROM ${target.table} WHERE ${target.key}=?`).run(owner);
+        order = { id, total };
+        db.exec('COMMIT');
+    } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+    }
+    return send(res, 201, { order });
+}
+
+async function handleCartRequest(req, res, method, match) {
+    const data = method === 'POST' || method === 'PUT' ? await body(req) : null;
+    const isGuest = match[1] === 'guest-cart';
+    const target = isGuest ? guestCart : accountCart;
+    const { table, key } = target;
+    const existingSession = isGuest ? session(req) : null;
+    if (existingSession?.user_id) fail(409, 'Обновите страницу для работы с корзиной аккаунта.');
+    let owner = isGuest ? existingSession?.token_hash : requireUser(req).id;
+    if (method === 'POST') {
+        const id = integer(data.product_id, 'Товар', 1, Number.MAX_SAFE_INTEGER);
+        const quantity = integer(data.quantity ?? 1, 'Количество', 1, 99);
+        const product = getProduct(id);
+        const existing = owner == null ? 0 : db.prepare(`SELECT quantity FROM ${table} WHERE ${key} = ? AND product_id = ?`).get(owner, id)?.quantity ?? 0;
+        if (existing + quantity > product.stock) fail(409, 'Доступно экземпляров: ' + product.stock + '.');
+        owner ??= newSession(req, res).token_hash;
+        const result = db.prepare(`INSERT INTO ${table} (${key}, product_id, quantity) VALUES (?, ?, ?)
+            ON CONFLICT(${key}, product_id) DO UPDATE SET quantity = quantity + excluded.quantity
+            WHERE quantity + excluded.quantity <= 99`).run(owner, id, quantity);
+        if (!result.changes) fail(400, 'В корзине не может быть больше 99 экземпляров одной игры.');
+    } else if (method === 'PUT') {
+        const quantity = integer(data.quantity, 'Количество', 1, 99);
+        const id = Number(match[2]);
+        const item = owner == null ? null : db.prepare(`SELECT c.quantity, p.stock FROM ${table} c JOIN products p ON p.id = c.product_id WHERE c.${key} = ? AND c.product_id = ?`).get(owner, id);
+        if (!item) fail(404, 'Игра отсутствует в корзине.');
+        if (quantity > item.stock && quantity > item.quantity) fail(409, 'Доступно экземпляров: ' + item.stock + '.');
+        db.prepare(`UPDATE ${table} SET quantity=? WHERE ${key}=? AND product_id=?`).run(quantity, owner, id);
+    } else if (method === 'DELETE' && owner != null) {
+        db.prepare(`DELETE FROM ${table} WHERE ${key}=? AND product_id=?`).run(owner, Number(match[2]));
+    }
+    return send(res, 200, getCart(owner, target));
+}
+
+async function handleAdminRequest(req, res, method, route) {
+    requireUser(req, true);
+    if (method === 'GET' && route === '/api/admin/orders') {
+        return send(res, 200, { orders: listOrders() });
+    }
+    let match = route.match(/^\/api\/admin\/orders\/(\d+)\/status$/);
+    if (method === 'PATCH' && match) {
+        const id = integer(Number(match[1]), 'Номер заказа', 1, Number.MAX_SAFE_INTEGER);
+        const { status, previousStatus } = await body(req);
+        if (typeof status !== 'string' || !Object.hasOwn(orderTransitions, status)) fail(400, 'Неизвестный статус заказа.');
+        const order = db.prepare('SELECT status, stock_reserved FROM orders WHERE id = ?').get(id);
+        if (!order) fail(404, 'Заказ не найден.');
+        if (order.status === status) return send(res, 200, { id, status });
+        if (order.status !== previousStatus || !orderTransitions[order.status].includes(status)) {
+            fail(409, 'Статус изменился или переход недоступен. Обновите список заказов.');
+        }
+        db.exec('BEGIN IMMEDIATE');
+        try {
+            const update = db.prepare('UPDATE orders SET status = ? WHERE id = ? AND status = ?').run(status, id, order.status);
+            if (!update.changes) fail(409, 'Статус изменился. Обновите список заказов.');
+            if (status === 'cancelled' && order.stock_reserved) {
+                db.prepare(`UPDATE products SET stock = stock + (
+                    SELECT SUM(quantity) FROM order_items WHERE order_id = ? AND product_id = products.id
+                ) WHERE id IN (SELECT product_id FROM order_items WHERE order_id = ?)`).run(id, id);
+            }
+            db.exec('COMMIT');
+        } catch (error) {
+            db.exec('ROLLBACK');
+            throw error;
+        }
+        return send(res, 200, { id, status });
+    }
+    if (route === '/api/admin/products' && method === 'POST') {
+        const data = await body(req);
+        const values = productData(data);
+        const stock = integer(data.stock ?? 0, 'Остаток', 0, 1000000);
+        const result = db.prepare('INSERT INTO products (name, category, short_description, description, price, players, duration, age, image, stock) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...values, stock);
+        return send(res, 201, { product: getProduct(Number(result.lastInsertRowid)) });
+    }
+    match = route.match(/^\/api\/admin\/products\/(\d+)$/);
+    if (match) {
+        const id = Number(match[1]);
+        getProduct(id);
+        if (method === 'PUT') {
+            const data = await body(req);
+            const values = productData(data);
+            const stock = data.stock === undefined ? null : integer(data.stock, 'Остаток', 0, 1000000);
+            const expected = stock === null ? null : integer(data.previous_stock, 'Исходный остаток', 0, Number.MAX_SAFE_INTEGER);
+            const updated = db.prepare(`UPDATE products SET name=?,category=?,short_description=?,description=?,price=?,
+                players=?,duration=?,age=?,image=?,stock=COALESCE(?,stock)
+                WHERE id=? AND (? IS NULL OR stock=?)`).run(...values, stock, id, expected, expected);
+            if (!updated.changes) fail(409, 'Остаток изменился. Обновите каталог и повторите редактирование.');
+            return send(res, 200, { product: getProduct(id) });
+        }
+        if (method === 'DELETE') {
+            db.prepare('DELETE FROM products WHERE id=?').run(id);
+            return send(res, 200, { ok: true });
+        }
+    }
+    fail(404, 'Маршрут не найден.');
+}
+
 async function api(req, res, url) {
     const method = req.method;
     const route = url.pathname;
@@ -211,130 +340,14 @@ async function api(req, res, url) {
         return send(res, 200, { orders, bonus_points: orders.reduce((total, order) => total + order.bonus_points, 0) });
     }
     if (method === 'POST' && route === '/api/orders') {
-        const data = await body(req);
-        const name = string(data.name, 'Имя', 2, 50);
-        const email = string(data.email, 'Электронная почта', 5, 100).toLowerCase();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Укажите корректный адрес почты.');
-        const s = session(req);
-        const userId = s?.user_id ?? null;
-        const target = userId ? accountCart : guestCart;
-        const owner = userId ?? s?.token_hash;
-        db.exec('BEGIN IMMEDIATE');
-        let order;
-        try {
-            const { items, total } = getCart(owner, target);
-            if (!items.length) fail(409, 'Добавьте игры в корзину.');
-            if (data.total !== total) fail(409, 'Сумма изменилась. Проверьте корзину перед оформлением.');
-            const reserve = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?');
-            for (const item of items) {
-                if (!reserve.run(item.quantity, item.id, item.quantity).changes) {
-                    fail(409, 'Недостаточно экземпляров игры «' + item.name + '». Проверьте корзину.');
-                }
-            }
-            const result = db.prepare('INSERT INTO orders (user_id, customer_name, customer_email, total, stock_reserved) VALUES (?, ?, ?, ?, 1)').run(userId, name, email, total);
-            const id = Number(result.lastInsertRowid);
-            const addItem = db.prepare('INSERT INTO order_items (order_id, product_id, name, quantity, price) VALUES (?, ?, ?, ?, ?)');
-            for (const item of items) addItem.run(id, item.id, item.name, item.quantity, item.price);
-            db.prepare(`DELETE FROM ${target.table} WHERE ${target.key}=?`).run(owner);
-            order = { id, total };
-            db.exec('COMMIT');
-        } catch (error) {
-            db.exec('ROLLBACK');
-            throw error;
-        }
-        return send(res, 201, { order });
+        return checkoutOrder(req, res);
     }
     match = route.match(/^\/api\/(cart|guest-cart)(?:\/(\d+))?$/);
     if (match && (match[2] ? ['PUT', 'DELETE'] : ['GET', 'POST']).includes(method)) {
-        const data = method === 'POST' || method === 'PUT' ? await body(req) : null;
-        const isGuest = match[1] === 'guest-cart';
-        const target = isGuest ? guestCart : accountCart;
-        const { table, key } = target;
-        const existingSession = isGuest ? session(req) : null;
-        if (existingSession?.user_id) fail(409, 'Обновите страницу для работы с корзиной аккаунта.');
-        let owner = isGuest ? existingSession?.token_hash : requireUser(req).id;
-        if (method === 'POST') {
-            const id = integer(data.product_id, 'Товар', 1, Number.MAX_SAFE_INTEGER);
-            const quantity = integer(data.quantity ?? 1, 'Количество', 1, 99);
-            const product = getProduct(id);
-            const existing = owner == null ? 0 : db.prepare(`SELECT quantity FROM ${table} WHERE ${key} = ? AND product_id = ?`).get(owner, id)?.quantity ?? 0;
-            if (existing + quantity > product.stock) fail(409, 'Доступно экземпляров: ' + product.stock + '.');
-            owner ??= newSession(req, res).token_hash;
-            const result = db.prepare(`INSERT INTO ${table} (${key}, product_id, quantity) VALUES (?, ?, ?)
-                ON CONFLICT(${key}, product_id) DO UPDATE SET quantity = quantity + excluded.quantity
-                WHERE quantity + excluded.quantity <= 99`).run(owner, id, quantity);
-            if (!result.changes) fail(400, 'В корзине не может быть больше 99 экземпляров одной игры.');
-        } else if (method === 'PUT') {
-            const quantity = integer(data.quantity, 'Количество', 1, 99);
-            const id = Number(match[2]);
-            const item = owner == null ? null : db.prepare(`SELECT c.quantity, p.stock FROM ${table} c JOIN products p ON p.id = c.product_id WHERE c.${key} = ? AND c.product_id = ?`).get(owner, id);
-            if (!item) fail(404, 'Игра отсутствует в корзине.');
-            if (quantity > item.stock && quantity > item.quantity) fail(409, 'Доступно экземпляров: ' + item.stock + '.');
-            db.prepare(`UPDATE ${table} SET quantity=? WHERE ${key}=? AND product_id=?`).run(quantity, owner, id);
-        } else if (method === 'DELETE' && owner != null) {
-            db.prepare(`DELETE FROM ${table} WHERE ${key}=? AND product_id=?`).run(owner, Number(match[2]));
-        }
-        return send(res, 200, getCart(owner, target));
+        return handleCartRequest(req, res, method, match);
     }
     if (route.startsWith('/api/admin/')) {
-        requireUser(req, true);
-        if (method === 'GET' && route === '/api/admin/orders') {
-            return send(res, 200, { orders: listOrders() });
-        }
-        match = route.match(/^\/api\/admin\/orders\/(\d+)\/status$/);
-        if (method === 'PATCH' && match) {
-            const id = integer(Number(match[1]), 'Номер заказа', 1, Number.MAX_SAFE_INTEGER);
-            const { status, previousStatus } = await body(req);
-            if (typeof status !== 'string' || !Object.hasOwn(orderTransitions, status)) fail(400, 'Неизвестный статус заказа.');
-            const order = db.prepare('SELECT status, stock_reserved FROM orders WHERE id = ?').get(id);
-            if (!order) fail(404, 'Заказ не найден.');
-            if (order.status === status) return send(res, 200, { id, status });
-            if (order.status !== previousStatus || !orderTransitions[order.status].includes(status)) {
-                fail(409, 'Статус изменился или переход недоступен. Обновите список заказов.');
-            }
-            db.exec('BEGIN IMMEDIATE');
-            try {
-                const update = db.prepare('UPDATE orders SET status = ? WHERE id = ? AND status = ?').run(status, id, order.status);
-                if (!update.changes) fail(409, 'Статус изменился. Обновите список заказов.');
-                if (status === 'cancelled' && order.stock_reserved) {
-                    db.prepare(`UPDATE products SET stock = stock + (
-                        SELECT SUM(quantity) FROM order_items WHERE order_id = ? AND product_id = products.id
-                    ) WHERE id IN (SELECT product_id FROM order_items WHERE order_id = ?)`).run(id, id);
-                }
-                db.exec('COMMIT');
-            } catch (error) {
-                db.exec('ROLLBACK');
-                throw error;
-            }
-            return send(res, 200, { id, status });
-        }
-        if (route === '/api/admin/products' && method === 'POST') {
-            const data = await body(req);
-            const values = productData(data);
-            const stock = integer(data.stock ?? 0, 'Остаток', 0, 1000000);
-            const result = db.prepare('INSERT INTO products (name, category, short_description, description, price, players, duration, age, image, stock) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...values, stock);
-            return send(res, 201, { product: getProduct(Number(result.lastInsertRowid)) });
-        }
-        match = route.match(/^\/api\/admin\/products\/(\d+)$/);
-        if (match) {
-            const id = Number(match[1]);
-            getProduct(id);
-            if (method === 'PUT') {
-                const data = await body(req);
-                const values = productData(data);
-                const stock = data.stock === undefined ? null : integer(data.stock, 'Остаток', 0, 1000000);
-                const expected = stock === null ? null : integer(data.previous_stock, 'Исходный остаток', 0, Number.MAX_SAFE_INTEGER);
-                const updated = db.prepare(`UPDATE products SET name=?,category=?,short_description=?,description=?,price=?,
-                    players=?,duration=?,age=?,image=?,stock=COALESCE(?,stock)
-                    WHERE id=? AND (? IS NULL OR stock=?)`).run(...values, stock, id, expected, expected);
-                if (!updated.changes) fail(409, 'Остаток изменился. Обновите каталог и повторите редактирование.');
-                return send(res, 200, { product: getProduct(id) });
-            }
-            if (method === 'DELETE') {
-                db.prepare('DELETE FROM products WHERE id=?').run(id);
-                return send(res, 200, { ok: true });
-            }
-        }
+        return handleAdminRequest(req, res, method, route);
     }
     fail(404, 'Маршрут не найден.');
 }
