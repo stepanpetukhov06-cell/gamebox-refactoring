@@ -1,6 +1,10 @@
-# Game Box
+# GameBox
+
+Лабораторная работа по дисциплине «Рефакторинг».
 
 Game Box — учебный интернет-магазин настольных игр. Покупатель может подобрать игру в каталоге, добавить её в корзину и оформить заказ. Администратор управляет ассортиментом, остатками и статусами заказов.
+
+Исходный проект доступен в [репозитории GameBox](https://github.com/stepanpetukhov06-cell/GameBox).
 
 ## Возможности
 
@@ -15,8 +19,8 @@ Game Box — учебный интернет-магазин настольных
 Потребуется Node.js 22.13 или новее. Устанавливать зависимости не нужно.
 
 ```bash
-git clone https://github.com/stepanpetukhov06-cell/GameBox.git
-cd GameBox
+git clone https://github.com/stepanpetukhov06-cell/gamebox-refactoring.git
+cd gamebox-refactoring
 npm start
 ```
 
@@ -35,6 +39,20 @@ npm start
 | `database.js` и `schema.sql` | Инициализация базы, схема и начальные данные |
 | `tests/api.test.js` | Интеграционный тест API |
 
+## Архитектура до рефакторинга
+
+```mermaid
+flowchart LR
+    Browser["Браузер · public/app.js"] -->|HTTP-запросы| Server["Сервер · server.js"]
+    Server -->|HTML, CSS, JS и изображения| Browser
+    Server -->|Открытие базы| Init["Инициализация · database.js"]
+    Schema["Схема · schema.sql"] --> Init
+    Init -->|Таблицы и начальные данные| DB[("SQLite")]
+    Server -->|SQL-запросы| DB
+```
+
+Сервер раздаёт файлы интерфейса и обрабатывает запросы API. Клиент отправляет запросы к каталогу, корзине и заказам, а сервер читает и записывает данные в SQLite.
+
 ## Тестирование
 
 ```bash
@@ -42,3 +60,7 @@ npm test
 ```
 
 Тест проверяет работу каталога, регистрации, корзины, заказов, отзывов и прав администратора на временной базе SQLite.
+
+## Рефакторинг
+
+Разбор недостатков, сравнение кода и ссылки на коммиты будут собраны в разделе [Issues](https://github.com/stepanpetukhov06-cell/gamebox-refactoring/issues).
