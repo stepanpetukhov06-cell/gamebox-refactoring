@@ -2,7 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { openDatabase, hashPassword, verifyPassword } = require('./database');
+const { openDatabase, hashPassword, verifyPassword, withTransaction } = require('./database');
 
 const db = openDatabase();
 const PUBLIC = path.resolve(__dirname, 'public');
@@ -152,9 +152,7 @@ async function checkoutOrder(req, res) {
     const userId = s?.user_id ?? null;
     const target = userId ? accountCart : guestCart;
     const owner = userId ?? s?.token_hash;
-    db.exec('BEGIN IMMEDIATE');
-    let order;
-    try {
+    const order = withTransaction(db, 'BEGIN IMMEDIATE', () => {
         const { items, total } = getCart(owner, target);
         if (!items.length) fail(409, 'Добавьте игры в корзину.');
         if (data.total !== total) fail(409, 'Сумма изменилась. Проверьте корзину перед оформлением.');
@@ -169,12 +167,8 @@ async function checkoutOrder(req, res) {
         const addItem = db.prepare('INSERT INTO order_items (order_id, product_id, name, quantity, price) VALUES (?, ?, ?, ?, ?)');
         for (const item of items) addItem.run(id, item.id, item.name, item.quantity, item.price);
         db.prepare(`DELETE FROM ${target.table} WHERE ${target.key}=?`).run(owner);
-        order = { id, total };
-        db.exec('COMMIT');
-    } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-    }
+        return { id, total };
+    });
     return send(res, 201, { order });
 }
 
@@ -226,8 +220,7 @@ async function handleAdminRequest(req, res, method, route) {
         if (order.status !== previousStatus || !orderTransitions[order.status].includes(status)) {
             fail(409, 'Статус изменился или переход недоступен. Обновите список заказов.');
         }
-        db.exec('BEGIN IMMEDIATE');
-        try {
+        withTransaction(db, 'BEGIN IMMEDIATE', () => {
             const update = db.prepare('UPDATE orders SET status = ? WHERE id = ? AND status = ?').run(status, id, order.status);
             if (!update.changes) fail(409, 'Статус изменился. Обновите список заказов.');
             if (status === 'cancelled' && order.stock_reserved) {
@@ -235,11 +228,7 @@ async function handleAdminRequest(req, res, method, route) {
                     SELECT SUM(quantity) FROM order_items WHERE order_id = ? AND product_id = products.id
                 ) WHERE id IN (SELECT product_id FROM order_items WHERE order_id = ?)`).run(id, id);
             }
-            db.exec('COMMIT');
-        } catch (error) {
-            db.exec('ROLLBACK');
-            throw error;
-        }
+        });
         return send(res, 200, { id, status });
     }
     if (route === '/api/admin/products' && method === 'POST') {
