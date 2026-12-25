@@ -86,12 +86,17 @@ function integer(value, label, min, max) {
 function productData(data) {
     const image = string(data.image ?? '', 'Фото', 0, 1000);
     if (image && !/^\/assets\/[a-zA-Z0-9_.-]+$/.test(image) && !/^https?:\/\/[^\s]+$/i.test(image)) fail(400, 'Укажите URL фото или локальный путь /assets/имя-файла.');
-    return [
-        string(data.name, 'Название', 2, 100), string(data.category, 'Категория', 2, 60),
-        string(data.short_description, 'Краткое описание', 5, 250), string(data.description, 'Описание', 10, 3000),
-        integer(data.price, 'Цена', 1, 1000000), string(data.players, 'Игроки', 1, 30),
-        string(data.duration, 'Время игры', 1, 40), string(data.age, 'Возраст', 1, 15), image
-    ];
+    return {
+        name: string(data.name, 'Название', 2, 100),
+        category: string(data.category, 'Категория', 2, 60),
+        short_description: string(data.short_description, 'Краткое описание', 5, 250),
+        description: string(data.description, 'Описание', 10, 3000),
+        price: integer(data.price, 'Цена', 1, 1000000),
+        players: string(data.players, 'Игроки', 1, 30),
+        duration: string(data.duration, 'Время игры', 1, 40),
+        age: string(data.age, 'Возраст', 1, 15),
+        image
+    };
 }
 const productSelect = 'SELECT p.*, COALESCE(ROUND(AVG(r.rating), 1), 0) AS rating, COUNT(r.id) AS review_count FROM products p LEFT JOIN reviews r ON r.product_id=p.id';
 function getProduct(id) {
@@ -239,9 +244,10 @@ async function handleAdminRequest(req, res, method, route) {
     }
     if (route === '/api/admin/products' && method === 'POST') {
         const data = await body(req);
-        const values = productData(data);
+        const product = productData(data);
         const stock = integer(data.stock ?? 0, 'Остаток', 0, 1000000);
-        const result = db.prepare('INSERT INTO products (name, category, short_description, description, price, players, duration, age, image, stock) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(...values, stock);
+        const result = db.prepare(`INSERT INTO products (name, category, short_description, description, price, players, duration, age, image, stock)
+            VALUES ($name, $category, $short_description, $description, $price, $players, $duration, $age, $image, $stock)`).run({ ...product, stock });
         return send(res, 201, { product: getProduct(Number(result.lastInsertRowid)) });
     }
     match = route.match(/^\/api\/admin\/products\/(\d+)$/);
@@ -250,12 +256,12 @@ async function handleAdminRequest(req, res, method, route) {
         getProduct(id);
         if (method === 'PUT') {
             const data = await body(req);
-            const values = productData(data);
+            const product = productData(data);
             const stock = data.stock === undefined ? null : integer(data.stock, 'Остаток', 0, 1000000);
             const expected = stock === null ? null : integer(data.previous_stock, 'Исходный остаток', 0, Number.MAX_SAFE_INTEGER);
-            const updated = db.prepare(`UPDATE products SET name=?,category=?,short_description=?,description=?,price=?,
-                players=?,duration=?,age=?,image=?,stock=COALESCE(?,stock)
-                WHERE id=? AND (? IS NULL OR stock=?)`).run(...values, stock, id, expected, expected);
+            const updated = db.prepare(`UPDATE products SET name=$name,category=$category,short_description=$short_description,description=$description,price=$price,
+                players=$players,duration=$duration,age=$age,image=$image,stock=COALESCE($stock,stock)
+                WHERE id=$id AND ($expected IS NULL OR stock=$expected)`).run({ ...product, stock, id, expected });
             if (!updated.changes) fail(409, 'Остаток изменился. Обновите каталог и повторите редактирование.');
             return send(res, 200, { product: getProduct(id) });
         }
