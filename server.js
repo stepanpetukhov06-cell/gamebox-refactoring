@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { openDatabase, hashPassword, verifyPassword, withTransaction } = require('./database');
+const { completed: completedOrderStatus, findOrderStatus } = require('./order-status');
 
 const db = openDatabase();
 const PUBLIC = path.resolve(__dirname, 'public');
@@ -112,16 +113,10 @@ function getCart(owner, { table, key }) {
     const items = owner == null ? [] : db.prepare(`SELECT p.*, c.quantity, p.price * c.quantity AS subtotal FROM ${table} c JOIN products p ON p.id=c.product_id WHERE c.${key}=? ORDER BY p.id`).all(owner);
     return { items, total: items.reduce((sum, item) => sum + item.subtotal, 0), count: items.reduce((sum, item) => sum + item.quantity, 0) };
 }
-const orderTransitions = {
-    new: ['processing', 'cancelled'],
-    processing: ['completed', 'cancelled'],
-    completed: [],
-    cancelled: []
-};
 function canReview(userId, productId) {
     return Boolean(userId && db.prepare(`SELECT 1 FROM orders o
         JOIN order_items i ON i.order_id = o.id
-        WHERE o.user_id = ? AND i.product_id = ? AND o.status = 'completed' LIMIT 1`).get(userId, productId));
+        WHERE o.user_id = ? AND i.product_id = ? AND o.status = ? LIMIT 1`).get(userId, productId, completedOrderStatus.id));
 }
 
 function readOrders({ contacts = '', accounts = '', where = '', parameters = [] }) {
@@ -136,7 +131,7 @@ function readOrders({ contacts = '', accounts = '', where = '', parameters = [] 
     }
     return [...orders.values()].map(order => ({
         ...order,
-        bonus_points: order.user_id === null || order.status !== 'completed' ? 0 : Math.floor(order.total / RUBLES_PER_BONUS_POINT)
+        bonus_points: order.user_id === null || order.status !== completedOrderStatus.id ? 0 : Math.floor(order.total / RUBLES_PER_BONUS_POINT)
     }));
 }
 
@@ -149,7 +144,7 @@ function listAdminOrders() {
         contacts: ', o.user_id, o.customer_name, o.customer_email, u.email AS account_email',
         accounts: 'LEFT JOIN users u ON u.id = o.user_id'
     });
-    return orders.map(order => ({ ...order, allowed_statuses: orderTransitions[order.status] }));
+    return orders.map(order => ({ ...order, allowed_statuses: findOrderStatus(order.status)?.allowedNext }));
 }
 
 async function checkoutOrder(req, res) {
@@ -222,17 +217,18 @@ async function handleAdminRequest(req, res, method, route) {
     if (method === 'PATCH' && match) {
         const id = integer(Number(match[1]), 'Номер заказа', 1, Number.MAX_SAFE_INTEGER);
         const { status, previousStatus } = await body(req);
-        if (typeof status !== 'string' || !Object.hasOwn(orderTransitions, status)) fail(400, 'Неизвестный статус заказа.');
+        const nextStatus = findOrderStatus(status);
+        if (!nextStatus) fail(400, 'Неизвестный статус заказа.');
         const order = db.prepare('SELECT status, stock_reserved FROM orders WHERE id = ?').get(id);
         if (!order) fail(404, 'Заказ не найден.');
         if (order.status === status) return send(res, 200, { id, status });
-        if (order.status !== previousStatus || !orderTransitions[order.status].includes(status)) {
+        if (order.status !== previousStatus || !findOrderStatus(order.status).allowedNext.includes(nextStatus.id)) {
             fail(409, 'Статус изменился или переход недоступен. Обновите список заказов.');
         }
         withTransaction(db, 'BEGIN IMMEDIATE', () => {
             const update = db.prepare('UPDATE orders SET status = ? WHERE id = ? AND status = ?').run(status, id, order.status);
             if (!update.changes) fail(409, 'Статус изменился. Обновите список заказов.');
-            if (status === 'cancelled' && order.stock_reserved) {
+            if (nextStatus.restocksReservedItems && order.stock_reserved) {
                 db.prepare(`UPDATE products SET stock = stock + (
                     SELECT SUM(quantity) FROM order_items WHERE order_id = ? AND product_id = products.id
                 ) WHERE id IN (SELECT product_id FROM order_items WHERE order_id = ?)`).run(id, id);
