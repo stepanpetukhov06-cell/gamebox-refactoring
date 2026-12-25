@@ -243,12 +243,16 @@ function adminNav(active) {
             .map(([id, label, href]) => '<a class="btn btn-' + (active === id ? 'primary' : 'outline') + '" href="' + href + '"' + (active === id ? ' aria-current="page"' : '') + '>' + label + '</a>').join('') + '</nav>';
 }
 
-function orderCard(order, admin) {
-    const customer = admin ? `
+function renderOrderCustomer(order) {
+    return `
         <div class="order-customer"><strong>${escape(order.customer_name)}</strong>
         <span>${escape(order.customer_email)}</span>
-        <small>${order.user_id ? 'Аккаунт №' + order.user_id + ' · ' + escape(order.account_email) : 'Гостевой заказ'}</small></div>` : '';
-    const statusForm = admin && order.allowed_statuses.length ? `
+        <small>${order.user_id ? 'Аккаунт №' + order.user_id + ' · ' + escape(order.account_email) : 'Гостевой заказ'}</small></div>`;
+}
+
+function renderOrderStatusForm(order) {
+    if (!order.allowed_statuses.length) return '';
+    return `
         <form class="order-status-form" data-id="${order.id}" data-previous-status="${order.status}">
             <label class="field">Новый статус<select name="status" required>
                 <option value="">Выберите статус</option>
@@ -256,7 +260,12 @@ function orderCard(order, admin) {
             </select></label>
             <button type="submit" class="btn btn-primary">Сохранить</button>
             <p class="form-error" role="alert"></p>
-        </form>` : '';
+        </form>`;
+}
+
+function orderCard(order, admin) {
+    const customer = admin ? renderOrderCustomer(order) : '';
+    const statusForm = admin ? renderOrderStatusForm(order) : '';
     return `<details class="panel order-card"${admin && orderFilters.openId === order.id ? ' open' : ''}>
         <summary><div><h2>Заказ №${order.id}</h2><p class="muted">${date(order.created_at)}</p></div>
             ${customer}<span class="order-status status-${escape(order.status)}">${escape(orderStatuses[order.status])}</span>
