@@ -122,25 +122,32 @@ function canReview(userId, productId) {
         WHERE o.user_id = ? AND i.product_id = ? AND o.status = 'completed' LIMIT 1`).get(userId, productId));
 }
 
-function listOrders(userId) {
-    const adminView = userId === undefined;
-    const contacts = adminView ? ', o.user_id, o.customer_name, o.customer_email, u.email AS account_email' : '';
-    const accounts = adminView ? 'LEFT JOIN users u ON u.id = o.user_id' : '';
-    const where = adminView ? '' : 'WHERE o.user_id = ?';
+function readOrders({ contacts = '', accounts = '', where = '', parameters = [] }) {
     const rows = db.prepare(`SELECT o.id, o.created_at, o.total, o.status ${contacts},
         i.name AS item_name, i.quantity, i.price
         FROM orders o ${accounts} LEFT JOIN order_items i ON i.order_id = o.id
-        ${where} ORDER BY o.id DESC, i.rowid`).all(...(adminView ? [] : [userId]));
+        ${where} ORDER BY o.id DESC, i.rowid`).all(...parameters);
     const orders = new Map();
     for (const { item_name, quantity, price, ...details } of rows) {
         if (!orders.has(details.id)) orders.set(details.id, { ...details, items: [] });
         if (item_name !== null) orders.get(details.id).items.push({ name: item_name, quantity, price });
     }
-    const result = [...orders.values()].map(order => ({
+    return [...orders.values()].map(order => ({
         ...order,
         bonus_points: order.user_id === null || order.status !== 'completed' ? 0 : Math.floor(order.total / 20)
     }));
-    return adminView ? result.map(order => ({ ...order, allowed_statuses: orderTransitions[order.status] })) : result;
+}
+
+function listCustomerOrders(userId) {
+    return readOrders({ where: 'WHERE o.user_id = ?', parameters: [userId] });
+}
+
+function listAdminOrders() {
+    const orders = readOrders({
+        contacts: ', o.user_id, o.customer_name, o.customer_email, u.email AS account_email',
+        accounts: 'LEFT JOIN users u ON u.id = o.user_id'
+    });
+    return orders.map(order => ({ ...order, allowed_statuses: orderTransitions[order.status] }));
 }
 
 async function checkoutOrder(req, res) {
@@ -207,7 +214,7 @@ async function handleCartRequest(req, res, method, match) {
 async function handleAdminRequest(req, res, method, route) {
     requireUser(req, true);
     if (method === 'GET' && route === '/api/admin/orders') {
-        return send(res, 200, { orders: listOrders() });
+        return send(res, 200, { orders: listAdminOrders() });
     }
     let match = route.match(/^\/api\/admin\/orders\/(\d+)\/status$/);
     if (method === 'PATCH' && match) {
@@ -331,7 +338,7 @@ async function api(req, res, url) {
         return send(res, 201, { ok: true });
     }
     if (method === 'GET' && route === '/api/orders') {
-        const orders = listOrders(requireUser(req).id);
+        const orders = listCustomerOrders(requireUser(req).id);
         return send(res, 200, { orders, bonus_points: orders.reduce((total, order) => total + order.bonus_points, 0) });
     }
     if (method === 'POST' && route === '/api/orders') {
