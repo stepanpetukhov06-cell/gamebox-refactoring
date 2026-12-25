@@ -276,6 +276,26 @@ function orderCard(order, admin) {
             ${statusForm}</div></details>`;
 }
 
+function bindAdminOrderFilters(orders, list) {
+    const search = document.querySelector('#orderSearch');
+    const filter = document.querySelector('#orderFilter');
+    filter.value = orderFilters.status;
+    const showOrders = () => {
+        orderFilters.search = search.value;
+        orderFilters.status = filter.value;
+        const query = search.value.trim().toLowerCase().replace(/^#|^№/, '').trim();
+        const visible = orders.filter(order => (!filter.value || order.status === filter.value) &&
+            (!query || [String(order.id), order.customer_name, order.customer_email, order.account_email]
+                .some(value => value?.toLowerCase().includes(query))));
+        document.querySelector('#orderCount').textContent = 'Найдено заказов: ' + visible.length;
+        list.innerHTML = visible.length ? visible.map(order => orderCard(order, true)).join('')
+            : '<div class="empty"><h2>' + (orders.length ? 'Заказы не найдены' : 'Заказов пока нет') + '</h2></div>';
+    };
+    search.addEventListener('input', showOrders);
+    filter.addEventListener('change', showOrders);
+    showOrders();
+}
+
 async function ordersPage(current, admin = false) {
     if (!state.user || (admin && state.user.role !== 'admin')) {
         const href = admin ? '#/admin/orders' : '#/orders';
@@ -303,23 +323,7 @@ async function ordersPage(current, admin = false) {
             : empty('Заказов пока нет', 'Здесь появятся заказы, оформленные после входа в аккаунт.');
         return;
     }
-    const search = document.querySelector('#orderSearch');
-    const filter = document.querySelector('#orderFilter');
-    filter.value = orderFilters.status;
-    const showOrders = () => {
-        orderFilters.search = search.value;
-        orderFilters.status = filter.value;
-        const query = search.value.trim().toLowerCase().replace(/^#|^№/, '').trim();
-        const visible = orders.filter(order => (!filter.value || order.status === filter.value) &&
-            (!query || [String(order.id), order.customer_name, order.customer_email, order.account_email]
-                .some(value => value?.toLowerCase().includes(query))));
-        document.querySelector('#orderCount').textContent = 'Найдено заказов: ' + visible.length;
-        list.innerHTML = visible.length ? visible.map(order => orderCard(order, true)).join('')
-            : '<div class="empty"><h2>' + (orders.length ? 'Заказы не найдены' : 'Заказов пока нет') + '</h2></div>';
-    };
-    search.addEventListener('input', showOrders);
-    filter.addEventListener('change', showOrders);
-    showOrders();
+    bindAdminOrderFilters(orders, list);
 }
 
 async function adminPage(current) {
