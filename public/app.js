@@ -425,6 +425,57 @@ document.addEventListener('click', async event => {
         if (changesCart) cartBusy = false;
     }
 });
+async function submitOrderStatus(form, data) {
+    await api('/admin/orders/' + form.dataset.id + '/status', 'PATCH', {
+        status: data.status,
+        previousStatus: form.dataset.previousStatus
+    });
+    orderFilters.openId = Number(form.dataset.id);
+    if (form.isConnected) await render();
+    toast('Статус заказа обновлён.');
+}
+
+async function submitAccountForm(form, data) {
+    const isRegister = form.id === 'registerForm';
+    if (isRegister && data.password !== data.confirm) throw new Error('Пароли не совпадают.');
+    if (isRegister) { data.captcha = Number(data.captcha); delete data.confirm; }
+    const result = await api(isRegister ? '/register' : '/login', 'POST', data);
+    state.user = result.user;
+    await syncCart();
+    const redirect = state.redirect;
+    state.redirect = '#/catalog';
+    navigate(state.user.role === 'admin' && redirect === '#/catalog' ? '#/admin/orders' : redirect);
+    toast(isRegister ? 'Аккаунт создан!' : 'Добро пожаловать, ' + state.user.name + '!');
+}
+
+async function submitCheckout(form, data) {
+    const { order } = await api('/orders', 'POST', { ...data, total: Number(form.dataset.total) });
+    state.cart = { items: [], count: 0, total: 0 };
+    updateHeader();
+    if (form.isConnected) {
+        app.innerHTML = state.user
+            ? empty('Заказ №' + order.id + ' оформлен', 'Сумма заказа — ' + rub(order.total) + '.', '#/orders', 'Мои заказы')
+            : empty('Заказ №' + order.id + ' оформлен', 'Сумма заказа — ' + rub(order.total) + '.');
+        app.focus();
+    } else toast('Заказ №' + order.id + ' оформлен');
+}
+
+async function submitReview(form, data) {
+    await api('/products/' + form.dataset.id + '/reviews', 'POST', { rating: Number(data.rating), comment: data.comment });
+    toast('Отзыв сохранён.'); await render();
+}
+
+async function submitProduct(form, data) {
+    const id = form.dataset.id;
+    data.price = Number(data.price);
+    data.stock = Number(data.stock);
+    const previousStock = Number(form.dataset.stock);
+    if (id && data.stock === previousStock) delete data.stock;
+    else if (id) data.previous_stock = previousStock;
+    await api('/admin/products' + (id ? '/' + id : ''), id ? 'PUT' : 'POST', data);
+    state.editId = null; await render(); toast(id ? 'Изменения сохранены.' : 'Игра добавлена в каталог.');
+}
+
 document.addEventListener('submit', async event => {
     const form = event.target;
     const statusForm = form.matches('.order-status-form');
@@ -438,46 +489,15 @@ document.addEventListener('submit', async event => {
     submit.disabled = true;
     try {
         if (statusForm) {
-            await api('/admin/orders/' + form.dataset.id + '/status', 'PATCH', {
-                status: data.status,
-                previousStatus: form.dataset.previousStatus
-            });
-            orderFilters.openId = Number(form.dataset.id);
-            if (form.isConnected) await render();
-            toast('Статус заказа обновлён.');
+            await submitOrderStatus(form, data);
         } else if (form.id === 'loginForm' || form.id === 'registerForm') {
-            const isRegister = form.id === 'registerForm';
-            if (isRegister && data.password !== data.confirm) throw new Error('Пароли не совпадают.');
-            if (isRegister) { data.captcha = Number(data.captcha); delete data.confirm; }
-            const result = await api(isRegister ? '/register' : '/login', 'POST', data);
-            state.user = result.user;
-            await syncCart();
-            const redirect = state.redirect;
-            state.redirect = '#/catalog';
-            navigate(state.user.role === 'admin' && redirect === '#/catalog' ? '#/admin/orders' : redirect);
-            toast(isRegister ? 'Аккаунт создан!' : 'Добро пожаловать, ' + state.user.name + '!');
+            await submitAccountForm(form, data);
         } else if (form.id === 'checkoutForm') {
-            const { order } = await api('/orders', 'POST', { ...data, total: Number(form.dataset.total) });
-            state.cart = { items: [], count: 0, total: 0 };
-            updateHeader();
-            if (form.isConnected) {
-                app.innerHTML = state.user
-                    ? empty('Заказ №' + order.id + ' оформлен', 'Сумма заказа — ' + rub(order.total) + '.', '#/orders', 'Мои заказы')
-                    : empty('Заказ №' + order.id + ' оформлен', 'Сумма заказа — ' + rub(order.total) + '.');
-                app.focus();
-            } else toast('Заказ №' + order.id + ' оформлен');
+            await submitCheckout(form, data);
         } else if (form.id === 'reviewForm') {
-            await api('/products/' + form.dataset.id + '/reviews', 'POST', { rating: Number(data.rating), comment: data.comment });
-            toast('Отзыв сохранён.'); await render();
+            await submitReview(form, data);
         } else {
-            const id = form.dataset.id;
-            data.price = Number(data.price);
-            data.stock = Number(data.stock);
-            const previousStock = Number(form.dataset.stock);
-            if (id && data.stock === previousStock) delete data.stock;
-            else if (id) data.previous_stock = previousStock;
-            await api('/admin/products' + (id ? '/' + id : ''), id ? 'PUT' : 'POST', data);
-            state.editId = null; await render(); toast(id ? 'Изменения сохранены.' : 'Игра добавлена в каталог.');
+            await submitProduct(form, data);
         }
     } catch (error) {
         errorBox.textContent = error.message;
