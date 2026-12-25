@@ -97,13 +97,17 @@ function card(product) {
         '<p class="stock-label">' + stockLabel(product.stock) + '</p><div class="product-bottom"><span class="price">' + rub(product.price) + '</span>' +
         buyButton(product, 'В корзину') + '</div></div></article>';
 }
+const catalogSorts = new Map([
+    ['price-asc', (a, b) => a.price - b.price],
+    ['price-desc', (a, b) => b.price - a.price],
+    ['rating', (a, b) => b.rating - a.rating]
+]);
 function filterCatalog() {
     const q = state.search.toLowerCase().trim();
     let products = state.products.filter(p => (state.category === 'Все игры' || p.category === state.category) &&
         (!q || [p.name, p.category, p.short_description].some(v => v.toLowerCase().includes(q))));
-    if (state.sort === 'price-asc') products.sort((a, b) => a.price - b.price);
-    if (state.sort === 'price-desc') products.sort((a, b) => b.price - a.price);
-    if (state.sort === 'rating') products.sort((a, b) => b.rating - a.rating);
+    const compare = catalogSorts.get(state.sort);
+    if (compare) products.sort(compare);
     const grid = document.querySelector('#productGrid');
     if (!grid) return;
     grid.innerHTML = products.length ? products.map(card).join('') : '<div class="empty"><h2>Игры не найдены</h2><p>Попробуйте изменить поиск или категорию.</p></div>';
