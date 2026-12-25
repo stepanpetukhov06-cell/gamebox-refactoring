@@ -77,6 +77,9 @@ function picture(product, extra = '', eager = false) {
 function rating(product) {
     return product.review_count ? '<span class="rating">★ ' + Number(product.rating).toFixed(1) + ' (' + product.review_count + ')</span>' : '';
 }
+function productMeta(product) {
+    return '<div class="product-meta"><span class="category">' + escape(product.category) + '</span>' + rating(product) + '</div>';
+}
 function stockLabel(stock) {
     return stock > 0 ? 'В наличии: ' + stock + ' шт.' : 'Нет в наличии';
 }
@@ -87,7 +90,7 @@ function buyButton(product, label) {
 }
 function card(product) {
     return '<article class="product-card"><a href="#/product/' + product.id + '" aria-label="Подробнее о ' + escape(product.name) + '">' + picture(product) + '</a>' +
-        '<div class="product-body"><div class="product-meta"><span class="category">' + escape(product.category) + '</span>' + rating(product) + '</div>' +
+        '<div class="product-body">' + productMeta(product) +
         '<h3 class="product-name"><a href="#/product/' + product.id + '">' + escape(product.name) + '</a></h3>' +
         '<p class="product-desc">' + escape(product.short_description) + '</p>' +
         '<div class="spec-line"><span>' + escape(product.players) + ' чел.</span><span>' + escape(product.duration) + '</span><span>' + escape(product.age) + '</span></div>' +
@@ -159,7 +162,7 @@ async function productPage(id, current) {
         : '<h3>Отзывы о покупке</h3><p class="muted">Отзыв можно оставить после выдачи заказа с этой игрой.</p>' +
             (state.user ? '' : '<button class="btn btn-primary" data-action="login-here">Войти</button>');
     app.innerHTML = '<div class="breadcrumb"><a href="#/catalog">Каталог</a><span> / </span><span>' + escape(product.name) + '</span></div>' +
-        '<section class="detail">' + picture(product) + '<div class="detail-copy"><div class="product-meta"><span class="category">' + escape(product.category) + '</span>' + rating(product) + '</div><h1>' + escape(product.name) + '</h1><p>' + escape(product.short_description) + '</p>' +
+        '<section class="detail">' + picture(product) + '<div class="detail-copy">' + productMeta(product) + '<h1>' + escape(product.name) + '</h1><p>' + escape(product.short_description) + '</p>' +
         '<p class="description">' + escape(product.description) + '</p><div class="spec-grid"><div><small>Игроки</small><strong>' + escape(product.players) + '</strong></div><div><small>Длительность</small><strong>' + escape(product.duration) + '</strong></div><div><small>Возраст</small><strong>' + escape(product.age) + '</strong></div></div>' +
         '<p class="stock-label">' + stockLabel(product.stock) + '</p><div class="detail-buy"><span class="price">' + rub(product.price) + '</span>' +
         buyButton(product, 'Добавить в корзину') + '</div></div></section>' +
