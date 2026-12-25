@@ -384,16 +384,40 @@ async function render() {
     updateHeader();
     loading();
     try {
-        if (page === 'home' || !page) await home(current);
-        else if (page === 'catalog') await catalog(current);
-        else if (page === 'product' && /^\d+$/.test(id || '')) await productPage(Number(id), current);
-        else if (page === 'cart') await cartPage(current);
-        else if (page === 'checkout') await checkoutPage(current);
-        else if (page === 'login' || page === 'register') authPage(page === 'register');
-        else if (page === 'orders') await ordersPage(current);
-        else if (page === 'admin' && id === 'orders') await ordersPage(current, true);
-        else if (page === 'admin') await adminPage(current);
-        else app.innerHTML = empty('Страница не найдена', 'Вернитесь в каталог игр.');
+        switch (page) {
+            case '':
+            case 'home':
+                await home(current);
+                break;
+            case 'catalog':
+                await catalog(current);
+                break;
+            case 'cart':
+                await cartPage(current);
+                break;
+            case 'checkout':
+                await checkoutPage(current);
+                break;
+            case 'login':
+            case 'register':
+                authPage(page === 'register');
+                break;
+            case 'orders':
+                await ordersPage(current);
+                break;
+            case 'admin':
+                if (id === 'orders') await ordersPage(current, true);
+                else await adminPage(current);
+                break;
+            case 'product':
+                if (/^\d+$/.test(id || '')) {
+                    await productPage(Number(id), current);
+                    break;
+                }
+                // Invalid product IDs use the same not-found page as unknown routes.
+            default:
+                app.innerHTML = empty('Страница не найдена', 'Вернитесь в каталог игр.');
+        }
     } catch (error) {
         if (current === revision) app.innerHTML = empty('Не удалось загрузить страницу', error.message);
     }
