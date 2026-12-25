@@ -227,13 +227,38 @@ function authPage(isRegister) {
         app.innerHTML = empty('Вы уже вошли в аккаунт', 'Здравствуйте, ' + state.user.name + '!');
         return;
     }
-    app.innerHTML = '<section class="panel form-box"><h1>' + (isRegister ? 'Регистрация' : 'Вход в аккаунт') + '</h1><p>' +
-        (isRegister ? 'Создайте аккаунт, чтобы покупать игры и оставлять отзывы.' : 'Войдите, чтобы продолжить покупки.') + '</p><form id="' + (isRegister ? 'registerForm' : 'loginForm') + '">' +
-        (isRegister ? '<label class="field">Ваше имя<input name="name" class="input" required minlength="2" maxlength="50" autocomplete="name" placeholder="Ваше имя"></label>' : '') +
+    const form = isRegister ? {
+        id: 'registerForm',
+        title: 'Регистрация',
+        description: 'Создайте аккаунт, чтобы покупать игры и оставлять отзывы.',
+        nameField: '<label class="field">Ваше имя<input name="name" class="input" required minlength="2" maxlength="50" autocomplete="name" placeholder="Ваше имя"></label>',
+        passwordMinLength: 6,
+        passwordAutocomplete: 'new-password',
+        passwordPlaceholder: 'Минимум 6 символов',
+        extraFields: '<label class="field">Подтвердите пароль<input type="password" name="confirm" class="input" required minlength="6" maxlength="100" autocomplete="new-password"></label>' +
+            '<div class="field">Проверка безопасности<div class="captcha"><span id="captchaQuestion">Загрузка…</span><button type="button" class="btn btn-outline btn-small" data-action="captcha">Обновить</button></div></div>' +
+            '<label class="field">Решите пример<input name="captcha" type="number" class="input" required min="0" max="30" placeholder="Ответ"></label>',
+        submitLabel: 'Создать аккаунт',
+        footer: 'Уже есть аккаунт? <a href="#/login">Войти</a>'
+    } : {
+        id: 'loginForm',
+        title: 'Вход в аккаунт',
+        description: 'Войдите, чтобы продолжить покупки.',
+        nameField: '',
+        passwordMinLength: 1,
+        passwordAutocomplete: 'current-password',
+        passwordPlaceholder: 'Ваш пароль',
+        extraFields: '',
+        submitLabel: 'Войти',
+        footer: 'Нет аккаунта? <a href="#/register">Зарегистрироваться</a>'
+    };
+    app.innerHTML = '<section class="panel form-box"><h1>' + form.title + '</h1><p>' + form.description +
+        '</p><form id="' + form.id + '">' + form.nameField +
         '<label class="field">Электронная почта<input type="email" name="email" class="input" required maxlength="100" autocomplete="email" placeholder="name@example.com"></label>' +
-        '<label class="field">Пароль<input type="password" name="password" class="input" required minlength="' + (isRegister ? '6' : '1') + '" maxlength="100" autocomplete="' + (isRegister ? 'new-password' : 'current-password') + '" placeholder="' + (isRegister ? 'Минимум 6 символов' : 'Ваш пароль') + '"></label>' +
-        (isRegister ? '<label class="field">Подтвердите пароль<input type="password" name="confirm" class="input" required minlength="6" maxlength="100" autocomplete="new-password"></label><div class="field">Проверка безопасности<div class="captcha"><span id="captchaQuestion">Загрузка…</span><button type="button" class="btn btn-outline btn-small" data-action="captcha">Обновить</button></div></div><label class="field">Решите пример<input name="captcha" type="number" class="input" required min="0" max="30" placeholder="Ответ"></label>' : '') +
-        '<div class="form-error" role="alert"></div><button type="submit" class="btn btn-primary">' + (isRegister ? 'Создать аккаунт' : 'Войти') + '</button><p class="form-foot">' + (isRegister ? 'Уже есть аккаунт? <a href="#/login">Войти</a>' : 'Нет аккаунта? <a href="#/register">Зарегистрироваться</a>') + '</p></form></section>';
+        '<label class="field">Пароль<input type="password" name="password" class="input" required minlength="' + form.passwordMinLength +
+        '" maxlength="100" autocomplete="' + form.passwordAutocomplete + '" placeholder="' + form.passwordPlaceholder + '"></label>' +
+        form.extraFields + '<div class="form-error" role="alert"></div><button type="submit" class="btn btn-primary">' +
+        form.submitLabel + '</button><p class="form-foot">' + form.footer + '</p></form></section>';
     if (isRegister) captcha();
 }
 function adminForm(product = {}) {
