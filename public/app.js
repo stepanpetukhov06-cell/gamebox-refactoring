@@ -11,7 +11,10 @@ const orderStatuses = { new: 'Принят', processing: 'Ждёт выдачи'
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const rub = value => new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 }).format(value);
-const stars = rating => '★'.repeat(Math.max(0, Math.min(5, Math.round(rating)))) + '☆'.repeat(5 - Math.max(0, Math.min(5, Math.round(rating))));
+const stars = rating => {
+    const filled = Math.max(0, Math.min(5, Math.round(rating)));
+    return '★'.repeat(filled) + '☆'.repeat(5 - filled);
+};
 const date = value => new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium' }).format(new Date(value.replace(' ', 'T') + 'Z'));
 
 async function api(url, method = 'GET', data) {
