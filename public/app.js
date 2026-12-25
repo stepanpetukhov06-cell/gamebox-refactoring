@@ -170,13 +170,16 @@ async function productPage(id, current) {
         (reviews.length ? reviews.map(r => '<article class="review-item"><div class="review-header"><div><strong>' + escape(r.name) + '</strong><div class="review-date">' + date(r.created_at) + '</div></div><span class="stars" aria-label="Оценка: ' + r.rating + ' из 5">' + stars(r.rating) + '</span></div><p>' + escape(r.comment) + '</p></article>').join('') : '<p class="muted">Пока нет отзывов. Ваш может стать первым.</p>') +
         '</div><div class="panel review-form">' + reviewForm + '</div></section>';
 }
+function summaryTotal(total) {
+    return '<div class="summary-line summary-total"><span>Итого</span><strong class="price">' + rub(total) + '</strong></div>';
+}
 async function cartPage(current) {
     await syncCart();
     if (current !== revision) return;
     const { items, total, count } = state.cart;
     app.innerHTML = '<div class="page-header"><div><h1 class="page-title">Корзина</h1><p class="subheading">Выбрано товаров: ' + count + '</p></div><a class="btn btn-outline" href="#/catalog">Продолжить покупки</a></div>' +
         (items.length ? '<div class="cart-layout"><div class="cart-list">' + items.map(p => '<article class="panel cart-item"><a href="#/product/' + p.id + '">' + picture(p) + '</a><div><h3><a href="#/product/' + p.id + '">' + escape(p.name) + '</a></h3><p class="muted">' + escape(p.category) + '</p><p>' + rub(p.price) + ' / шт.</p><p class="stock-label">' + stockLabel(p.stock) + '</p></div><div class="cart-controls"><strong>' + rub(p.subtotal) + '</strong><div class="cart-quantity"><button aria-label="Уменьшить количество" data-action="quantity" data-id="' + p.id + '" data-quantity="' + (p.quantity - 1) + '"' + (p.quantity === 1 ? ' disabled' : '') + '>−</button><strong>' + p.quantity + '</strong><button aria-label="Увеличить количество" data-action="quantity" data-id="' + p.id + '" data-quantity="' + (p.quantity + 1) + '"' + (p.quantity >= Math.min(99, p.stock) ? ' disabled' : '') + '>+</button></div><button class="btn btn-danger btn-small" data-action="remove-cart" data-id="' + p.id + '">Удалить</button></div></article>').join('') +
-        '</div><aside class="panel summary"><h2>Ваш заказ</h2><div class="summary-line"><span>Товаров</span><strong>' + count + '</strong></div><div class="summary-line summary-total"><span>Итого</span><strong class="price">' + rub(total) + '</strong></div><a class="btn btn-primary" href="#/checkout">Оформить заказ</a></aside></div>' :
+        '</div><aside class="panel summary"><h2>Ваш заказ</h2><div class="summary-line"><span>Товаров</span><strong>' + count + '</strong></div>' + summaryTotal(total) + '<a class="btn btn-primary" href="#/checkout">Оформить заказ</a></aside></div>' :
         empty('Корзина пуста', 'Выберите настольную игру в каталоге.'));
 }
 async function checkoutPage(current) {
@@ -204,7 +207,7 @@ async function checkoutPage(current) {
             </form></section>
             <aside class="panel summary"><h2>Ваш заказ</h2>
                 ${items.map(item => `<div class="summary-line"><span>${escape(item.name)} × ${item.quantity}</span><strong>${rub(item.subtotal)}</strong></div>`).join('')}
-                <div class="summary-line summary-total"><span>Итого</span><strong class="price">${rub(total)}</strong></div>
+                ${summaryTotal(total)}
             </aside>
         </div>`;
 }
