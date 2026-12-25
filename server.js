@@ -9,6 +9,8 @@ const PUBLIC = path.resolve(__dirname, 'public');
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '127.0.0.1';
 const SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
+const MAX_CART_QUANTITY_PER_PRODUCT = 99;
+const RUBLES_PER_BONUS_POINT = 20;
 
 class HttpError extends Error {
     constructor(status, message) { super(message); this.status = status; }
@@ -32,7 +34,7 @@ function newSession(req, res, userId = null) {
         if (userId && old && !old.user_id) {
             db.prepare(`INSERT INTO cart_items (user_id, product_id, quantity)
                 SELECT ?, product_id, quantity FROM guest_cart_items WHERE session_key = ?
-                ON CONFLICT(user_id, product_id) DO UPDATE SET quantity = MIN(99, quantity + excluded.quantity)`).run(userId, old.token_hash);
+                ON CONFLICT(user_id, product_id) DO UPDATE SET quantity = MIN(${MAX_CART_QUANTITY_PER_PRODUCT}, quantity + excluded.quantity)`).run(userId, old.token_hash);
         }
         if (old) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(old.token_hash);
         db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
@@ -134,7 +136,7 @@ function readOrders({ contacts = '', accounts = '', where = '', parameters = [] 
     }
     return [...orders.values()].map(order => ({
         ...order,
-        bonus_points: order.user_id === null || order.status !== 'completed' ? 0 : Math.floor(order.total / 20)
+        bonus_points: order.user_id === null || order.status !== 'completed' ? 0 : Math.floor(order.total / RUBLES_PER_BONUS_POINT)
     }));
 }
 
@@ -189,17 +191,17 @@ async function handleCartRequest(req, res, method, match) {
     let owner = isGuest ? existingSession?.token_hash : requireUser(req).id;
     if (method === 'POST') {
         const id = integer(data.product_id, 'Товар', 1, Number.MAX_SAFE_INTEGER);
-        const quantity = integer(data.quantity ?? 1, 'Количество', 1, 99);
+        const quantity = integer(data.quantity ?? 1, 'Количество', 1, MAX_CART_QUANTITY_PER_PRODUCT);
         const product = getProduct(id);
         const existing = owner == null ? 0 : db.prepare(`SELECT quantity FROM ${table} WHERE ${key} = ? AND product_id = ?`).get(owner, id)?.quantity ?? 0;
         if (existing + quantity > product.stock) fail(409, 'Доступно экземпляров: ' + product.stock + '.');
         owner ??= newSession(req, res).token_hash;
         const result = db.prepare(`INSERT INTO ${table} (${key}, product_id, quantity) VALUES (?, ?, ?)
             ON CONFLICT(${key}, product_id) DO UPDATE SET quantity = quantity + excluded.quantity
-            WHERE quantity + excluded.quantity <= 99`).run(owner, id, quantity);
-        if (!result.changes) fail(400, 'В корзине не может быть больше 99 экземпляров одной игры.');
+            WHERE quantity + excluded.quantity <= ${MAX_CART_QUANTITY_PER_PRODUCT}`).run(owner, id, quantity);
+        if (!result.changes) fail(400, 'В корзине не может быть больше ' + MAX_CART_QUANTITY_PER_PRODUCT + ' экземпляров одной игры.');
     } else if (method === 'PUT') {
-        const quantity = integer(data.quantity, 'Количество', 1, 99);
+        const quantity = integer(data.quantity, 'Количество', 1, MAX_CART_QUANTITY_PER_PRODUCT);
         const id = Number(match[2]);
         const item = owner == null ? null : db.prepare(`SELECT c.quantity, p.stock FROM ${table} c JOIN products p ON p.id = c.product_id WHERE c.${key} = ? AND c.product_id = ?`).get(owner, id);
         if (!item) fail(404, 'Игра отсутствует в корзине.');

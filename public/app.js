@@ -8,6 +8,9 @@ let toastTimer;
 let cartBusy = false;
 const orderFilters = { search: '', status: '', openId: null };
 const orderStatuses = { new: 'Принят', processing: 'Ждёт выдачи', completed: 'Выдан', cancelled: 'Отменён' };
+const MAX_CART_QUANTITY_PER_PRODUCT = 99;
+const RUBLES_PER_BONUS_POINT = 20;
+const TOAST_DURATION_MS = 3500;
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const rub = value => new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 }).format(value);
@@ -34,7 +37,7 @@ function toast(message, error = false) {
     element.textContent = message;
     element.className = 'toast show' + (error ? ' error' : '');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { element.className = 'toast'; }, 3500);
+    toastTimer = setTimeout(() => { element.className = 'toast'; }, TOAST_DURATION_MS);
 }
 function navigate(hash) {
     if (location.hash === hash) render();
@@ -182,7 +185,7 @@ async function cartPage(current) {
     if (current !== revision) return;
     const { items, total, count } = state.cart;
     app.innerHTML = '<div class="page-header"><div><h1 class="page-title">Корзина</h1><p class="subheading">Выбрано товаров: ' + count + '</p></div><a class="btn btn-outline" href="#/catalog">Продолжить покупки</a></div>' +
-        (items.length ? '<div class="cart-layout"><div class="cart-list">' + items.map(p => '<article class="panel cart-item"><a href="#/product/' + p.id + '">' + picture(p) + '</a><div><h3><a href="#/product/' + p.id + '">' + escape(p.name) + '</a></h3><p class="muted">' + escape(p.category) + '</p><p>' + rub(p.price) + ' / шт.</p><p class="stock-label">' + stockLabel(p.stock) + '</p></div><div class="cart-controls"><strong>' + rub(p.subtotal) + '</strong><div class="cart-quantity"><button aria-label="Уменьшить количество" data-action="quantity" data-id="' + p.id + '" data-quantity="' + (p.quantity - 1) + '"' + (p.quantity === 1 ? ' disabled' : '') + '>−</button><strong>' + p.quantity + '</strong><button aria-label="Увеличить количество" data-action="quantity" data-id="' + p.id + '" data-quantity="' + (p.quantity + 1) + '"' + (p.quantity >= Math.min(99, p.stock) ? ' disabled' : '') + '>+</button></div><button class="btn btn-danger btn-small" data-action="remove-cart" data-id="' + p.id + '">Удалить</button></div></article>').join('') +
+        (items.length ? '<div class="cart-layout"><div class="cart-list">' + items.map(p => '<article class="panel cart-item"><a href="#/product/' + p.id + '">' + picture(p) + '</a><div><h3><a href="#/product/' + p.id + '">' + escape(p.name) + '</a></h3><p class="muted">' + escape(p.category) + '</p><p>' + rub(p.price) + ' / шт.</p><p class="stock-label">' + stockLabel(p.stock) + '</p></div><div class="cart-controls"><strong>' + rub(p.subtotal) + '</strong><div class="cart-quantity"><button aria-label="Уменьшить количество" data-action="quantity" data-id="' + p.id + '" data-quantity="' + (p.quantity - 1) + '"' + (p.quantity === 1 ? ' disabled' : '') + '>−</button><strong>' + p.quantity + '</strong><button aria-label="Увеличить количество" data-action="quantity" data-id="' + p.id + '" data-quantity="' + (p.quantity + 1) + '"' + (p.quantity >= Math.min(MAX_CART_QUANTITY_PER_PRODUCT, p.stock) ? ' disabled' : '') + '>+</button></div><button class="btn btn-danger btn-small" data-action="remove-cart" data-id="' + p.id + '">Удалить</button></div></article>').join('') +
         '</div><aside class="panel summary"><h2>Ваш заказ</h2><div class="summary-line"><span>Товаров</span><strong>' + count + '</strong></div>' + summaryTotal(total) + '<a class="btn btn-primary" href="#/checkout">Оформить заказ</a></aside></div>' :
         empty('Корзина пуста', 'Выберите настольную игру в каталоге.'));
 }
@@ -354,7 +357,7 @@ async function ordersPage(current, admin = false) {
             ${Object.entries(orderStatuses).map(([value, label]) => '<option value="' + value + '">' + label + '</option>').join('')}</select></label>
             <p id="orderCount" class="muted" aria-live="polite"></p>
         </div>` : `<section class="panel bonus-panel"><h2>Бонусные баллы <strong>${bonus_points}</strong></h2>
-        <p class="muted">За каждые 20 ₽ выданного заказа начисляется 1 балл.</p></section>`}<div class="order-list" id="orderList"></div>`;
+        <p class="muted">За каждые ${RUBLES_PER_BONUS_POINT} ₽ выданного заказа начисляется 1 балл.</p></section>`}<div class="order-list" id="orderList"></div>`;
     const list = document.querySelector('#orderList');
     if (!admin) {
         list.innerHTML = orders.length ? orders.map(order => orderCard(order, false)).join('')

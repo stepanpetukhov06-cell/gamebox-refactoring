@@ -1,5 +1,7 @@
 PRAGMA foreign_keys = ON;
 
+-- Cart and order quantities enforce the same per-product limit of 99 as the application.
+
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
