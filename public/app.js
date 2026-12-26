@@ -2,11 +2,12 @@ const app = document.querySelector('#app');
 const authLinks = document.querySelector('#authLinks');
 const navigation = document.querySelector('#navigation');
 const menuToggle = document.querySelector('#menuToggle');
-const state = { user: null, products: [], cart: { items: [], total: 0, count: 0 }, category: 'Все игры', search: '', sort: 'default', redirect: '#/catalog', editId: null };
+const state = { user: null, products: [], cart: { items: [], total: 0, count: 0 }, redirect: '#/catalog', editId: null };
 let revision = 0;
 let toastTimer;
 let cartBusy = false;
 const orderFilters = { search: '', status: '', openId: null };
+const catalogFilters = { category: 'Все игры', search: '', sort: 'default' };
 const orderStatuses = { new: 'Принят', processing: 'Ждёт выдачи', completed: 'Выдан', cancelled: 'Отменён' };
 const MAX_CART_QUANTITY_PER_PRODUCT = 99;
 const RUBLES_PER_BONUS_POINT = 20;
@@ -105,18 +106,22 @@ const catalogSorts = new Map([
     ['price-desc', (a, b) => b.price - a.price],
     ['rating', (a, b) => b.rating - a.rating]
 ]);
-function filterCatalog() {
-    const q = state.search.toLowerCase().trim();
-    let products = state.products.filter(p => (state.category === 'Все игры' || p.category === state.category) &&
+function selectCatalogProducts(products, { category, search, sort }) {
+    const q = search.toLowerCase().trim();
+    const visible = products.filter(p => (category === 'Все игры' || p.category === category) &&
         (!q || [p.name, p.category, p.short_description].some(v => v.toLowerCase().includes(q))));
-    const compare = catalogSorts.get(state.sort);
-    if (compare) products.sort(compare);
+    const compare = catalogSorts.get(sort);
+    if (compare) visible.sort(compare);
+    return visible;
+}
+function filterCatalog() {
+    const products = selectCatalogProducts(state.products, catalogFilters);
     const grid = document.querySelector('#productGrid');
     if (!grid) return;
     grid.innerHTML = products.length ? products.map(renderProductCard).join('') : '<div class="empty"><h2>Игры не найдены</h2><p>Попробуйте изменить поиск или категорию.</p></div>';
     document.querySelector('#resultCount').textContent = 'Найдено игр: ' + products.length;
     for (const button of document.querySelectorAll('[data-action="filter"]')) {
-        const active = button.dataset.category === state.category;
+        const active = button.dataset.category === catalogFilters.category;
         button.classList.toggle('active', active);
         button.setAttribute('aria-pressed', String(active));
     }
@@ -150,14 +155,14 @@ async function catalog(current) {
     if (current !== revision) return;
     state.products = data.products;
     const categories = ['Все игры', ...new Set(data.products.map(p => p.category))];
-    if (!categories.includes(state.category)) state.category = 'Все игры';
+    if (!categories.includes(catalogFilters.category)) catalogFilters.category = 'Все игры';
     app.innerHTML = '<section><div class="page-header catalog-page-header"><div><h1 class="page-title">Каталог игр</h1><p class="subheading" id="resultCount" aria-live="polite"></p></div></div>' +
         '<div class="filters"><div class="chips">' + categories.map(c => '<button class="chip" data-action="filter" data-category="' + escapeHtml(c) + '">' + escapeHtml(c) + '</button>').join('') + '</div>' +
-        '<div class="search"><input class="input" type="search" id="searchInput" placeholder="Найти игру…" value="' + escapeHtml(state.search) + '" aria-label="Поиск игр"><select id="sortInput" aria-label="Сортировка"><option value="default">По умолчанию</option><option value="price-asc">Сначала дешевле</option><option value="price-desc">Сначала дороже</option><option value="rating">По рейтингу</option></select></div></div>' +
+        '<div class="search"><input class="input" type="search" id="searchInput" placeholder="Найти игру…" value="' + escapeHtml(catalogFilters.search) + '" aria-label="Поиск игр"><select id="sortInput" aria-label="Сортировка"><option value="default">По умолчанию</option><option value="price-asc">Сначала дешевле</option><option value="price-desc">Сначала дороже</option><option value="rating">По рейтингу</option></select></div></div>' +
         '<div id="productGrid" class="product-grid"></div></section>';
-    document.querySelector('#sortInput').value = state.sort;
-    document.querySelector('#searchInput').addEventListener('input', event => { state.search = event.target.value; filterCatalog(); });
-    document.querySelector('#sortInput').addEventListener('change', event => { state.sort = event.target.value; filterCatalog(); });
+    document.querySelector('#sortInput').value = catalogFilters.sort;
+    document.querySelector('#searchInput').addEventListener('input', event => { catalogFilters.search = event.target.value; filterCatalog(); });
+    document.querySelector('#sortInput').addEventListener('change', event => { catalogFilters.sort = event.target.value; filterCatalog(); });
     filterCatalog();
 }
 async function productPage(id, current) {
@@ -448,7 +453,7 @@ document.addEventListener('click', async event => {
     if (!button || button.disabled) return;
     const action = button.dataset.action;
     const id = Number(button.dataset.id);
-    if (action === 'filter') { state.category = button.dataset.category; filterCatalog(); return; }
+    if (action === 'filter') { catalogFilters.category = button.dataset.category; filterCatalog(); return; }
     if (action === 'captcha') { captcha(); return; }
     if (action === 'login-here') { loginRequired(); return; }
     if (action === 'edit-product' || action === 'new-product') {
