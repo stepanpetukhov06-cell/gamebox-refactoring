@@ -12,13 +12,13 @@ const MAX_CART_QUANTITY_PER_PRODUCT = 99;
 const RUBLES_PER_BONUS_POINT = 20;
 const TOAST_DURATION_MS = 3500;
 
-const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-const rub = value => new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 }).format(value);
+const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+const formatRubles = value => new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 }).format(value);
 const stars = rating => {
     const filled = Math.max(0, Math.min(5, Math.round(rating)));
     return '★'.repeat(filled) + '☆'.repeat(5 - filled);
 };
-const date = value => new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium' }).format(new Date(value.replace(' ', 'T') + 'Z'));
+const formatDate = value => new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium' }).format(new Date(value.replace(' ', 'T') + 'Z'));
 
 async function api(url, method = 'GET', data) {
     const options = { method, credentials: 'same-origin' };
@@ -52,7 +52,7 @@ function updateHeader() {
     if (state.user) {
         authLinks.innerHTML = (state.user.role === 'admin'
             ? '<a href="#/admin/orders" data-nav="admin">Админка</a>' : '') +
-            '<a href="#/orders" data-nav="orders">Мои заказы</a><span class="user-name">' + escape(state.user.name) + '</span><button class="btn btn-outline btn-small" data-action="logout">Выйти</button>';
+            '<a href="#/orders" data-nav="orders">Мои заказы</a><span class="user-name">' + escapeHtml(state.user.name) + '</span><button class="btn btn-outline btn-small" data-action="logout">Выйти</button>';
     } else authLinks.innerHTML = '<a href="#/login" data-nav="login">Войти</a><a href="#/register" class="btn btn-primary btn-small" data-nav="register">Регистрация</a>';
     document.querySelector('#cartCount').textContent = state.cart.count || 0;
     document.querySelector('.basket-link').setAttribute('aria-label', 'Корзина, товаров: ' + state.cart.count);
@@ -71,33 +71,33 @@ async function syncCart() {
 }
 function loading() { app.innerHTML = '<div class="loading">Загрузка…</div>'; }
 function empty(title, description, href = '#/catalog', label = 'В каталог') {
-    return '<div class="empty"><h2>' + escape(title) + '</h2><p>' + escape(description) + '</p><a class="btn btn-primary" href="' + href + '">' + escape(label) + '</a></div>';
+    return '<div class="empty"><h2>' + escapeHtml(title) + '</h2><p>' + escapeHtml(description) + '</p><a class="btn btn-primary" href="' + href + '">' + escapeHtml(label) + '</a></div>';
 }
-function picture(product, extra = '', eager = false) {
+function renderProductImage(product, extra = '', eager = false) {
     return '<div class="product-image ' + extra + (product.image ? '' : ' img-missing') + '">' +
-        (product.image ? '<img src="' + escape(product.image) + '" alt="Коробка игры «' + escape(product.name) + '»"' + (eager ? '' : ' loading="lazy"') + '>' : '') + '</div>';
+        (product.image ? '<img src="' + escapeHtml(product.image) + '" alt="Коробка игры «' + escapeHtml(product.name) + '»"' + (eager ? '' : ' loading="lazy"') + '>' : '') + '</div>';
 }
 function rating(product) {
     return product.review_count ? '<span class="rating">★ ' + Number(product.rating).toFixed(1) + ' (' + product.review_count + ')</span>' : '';
 }
 function productMeta(product) {
-    return '<div class="product-meta"><span class="category">' + escape(product.category) + '</span>' + rating(product) + '</div>';
+    return '<div class="product-meta"><span class="category">' + escapeHtml(product.category) + '</span>' + rating(product) + '</div>';
 }
 function stockLabel(stock) {
     return stock > 0 ? 'В наличии: ' + stock + ' шт.' : 'Нет в наличии';
 }
 function buyButton(product, label) {
     return '<button class="btn btn-primary" data-action="add-cart" data-id="' + product.id +
-        '" aria-label="' + escape(label + ': ' + product.name) + '"' +
+        '" aria-label="' + escapeHtml(label + ': ' + product.name) + '"' +
         (product.stock > 0 ? '' : ' disabled') + '>' + label + '</button>';
 }
-function card(product) {
-    return '<article class="product-card"><a href="#/product/' + product.id + '" aria-label="Подробнее о ' + escape(product.name) + '">' + picture(product) + '</a>' +
+function renderProductCard(product) {
+    return '<article class="product-card"><a href="#/product/' + product.id + '" aria-label="Подробнее о ' + escapeHtml(product.name) + '">' + renderProductImage(product) + '</a>' +
         '<div class="product-body">' + productMeta(product) +
-        '<h3 class="product-name"><a href="#/product/' + product.id + '">' + escape(product.name) + '</a></h3>' +
-        '<p class="product-desc">' + escape(product.short_description) + '</p>' +
-        '<div class="spec-line"><span>' + escape(product.players) + ' чел.</span><span>' + escape(product.duration) + '</span><span>' + escape(product.age) + '</span></div>' +
-        '<p class="stock-label">' + stockLabel(product.stock) + '</p><div class="product-bottom"><span class="price">' + rub(product.price) + '</span>' +
+        '<h3 class="product-name"><a href="#/product/' + product.id + '">' + escapeHtml(product.name) + '</a></h3>' +
+        '<p class="product-desc">' + escapeHtml(product.short_description) + '</p>' +
+        '<div class="spec-line"><span>' + escapeHtml(product.players) + ' чел.</span><span>' + escapeHtml(product.duration) + '</span><span>' + escapeHtml(product.age) + '</span></div>' +
+        '<p class="stock-label">' + stockLabel(product.stock) + '</p><div class="product-bottom"><span class="price">' + formatRubles(product.price) + '</span>' +
         buyButton(product, 'В корзину') + '</div></div></article>';
 }
 const catalogSorts = new Map([
@@ -113,7 +113,7 @@ function filterCatalog() {
     if (compare) products.sort(compare);
     const grid = document.querySelector('#productGrid');
     if (!grid) return;
-    grid.innerHTML = products.length ? products.map(card).join('') : '<div class="empty"><h2>Игры не найдены</h2><p>Попробуйте изменить поиск или категорию.</p></div>';
+    grid.innerHTML = products.length ? products.map(renderProductCard).join('') : '<div class="empty"><h2>Игры не найдены</h2><p>Попробуйте изменить поиск или категорию.</p></div>';
     document.querySelector('#resultCount').textContent = 'Найдено игр: ' + products.length;
     for (const button of document.querySelectorAll('[data-action="filter"]')) {
         const active = button.dataset.category === state.category;
@@ -135,14 +135,14 @@ async function home(current) {
             <a class="btn hero-cta" href="#/catalog">Смотреть каталог <span aria-hidden="true">↗</span></a>
         </div>
         <div class="hero-scene">
-            ${featured.map((product, index) => `<a class="hero-game hero-game-${index + 1}" href="#/product/${product.id}" aria-label="${escape(product.name)}">${picture(product, '', true)}</a>`).join('')}
+            ${featured.map((product, index) => `<a class="hero-game hero-game-${index + 1}" href="#/product/${product.id}" aria-label="${escapeHtml(product.name)}">${renderProductImage(product, '', true)}</a>`).join('')}
             <span class="hero-spark" aria-hidden="true">✦</span>
             <span class="hero-spark hero-spark-small" aria-hidden="true">✦</span>
         </div>
     </section>
     <section class="home-catalog" aria-labelledby="home-catalog-title">
         <div class="catalog-heading"><h2 id="home-catalog-title">Популярные игры</h2><a class="catalog-link" href="#/catalog">Все игры <span aria-hidden="true">↗</span></a></div>
-        <div class="product-grid">${products.slice(0, 4).map(card).join('')}</div>
+        <div class="product-grid">${products.slice(0, 4).map(renderProductCard).join('')}</div>
     </section>`;
 }
 async function catalog(current) {
@@ -152,8 +152,8 @@ async function catalog(current) {
     const categories = ['Все игры', ...new Set(data.products.map(p => p.category))];
     if (!categories.includes(state.category)) state.category = 'Все игры';
     app.innerHTML = '<section><div class="page-header catalog-page-header"><div><h1 class="page-title">Каталог игр</h1><p class="subheading" id="resultCount" aria-live="polite"></p></div></div>' +
-        '<div class="filters"><div class="chips">' + categories.map(c => '<button class="chip" data-action="filter" data-category="' + escape(c) + '">' + escape(c) + '</button>').join('') + '</div>' +
-        '<div class="search"><input class="input" type="search" id="searchInput" placeholder="Найти игру…" value="' + escape(state.search) + '" aria-label="Поиск игр"><select id="sortInput" aria-label="Сортировка"><option value="default">По умолчанию</option><option value="price-asc">Сначала дешевле</option><option value="price-desc">Сначала дороже</option><option value="rating">По рейтингу</option></select></div></div>' +
+        '<div class="filters"><div class="chips">' + categories.map(c => '<button class="chip" data-action="filter" data-category="' + escapeHtml(c) + '">' + escapeHtml(c) + '</button>').join('') + '</div>' +
+        '<div class="search"><input class="input" type="search" id="searchInput" placeholder="Найти игру…" value="' + escapeHtml(state.search) + '" aria-label="Поиск игр"><select id="sortInput" aria-label="Сортировка"><option value="default">По умолчанию</option><option value="price-asc">Сначала дешевле</option><option value="price-desc">Сначала дороже</option><option value="rating">По рейтингу</option></select></div></div>' +
         '<div id="productGrid" class="product-grid"></div></section>';
     document.querySelector('#sortInput').value = state.sort;
     document.querySelector('#searchInput').addEventListener('input', event => { state.search = event.target.value; filterCatalog(); });
@@ -165,27 +165,27 @@ async function productPage(id, current) {
     if (current !== revision) return;
     const ownReview = state.user && reviews.find(r => r.user_id === state.user.id);
     const reviewForm = can_review
-        ? '<h3>' + (ownReview ? 'Изменить свой отзыв' : 'Оставить отзыв') + '</h3><form id="reviewForm" data-id="' + id + '"><label class="field">Оценка<select name="rating">' + [5,4,3,2,1].map(n => '<option value="' + n + '"' + (ownReview?.rating === n ? ' selected' : '') + '>' + stars(n) + ' — ' + n + '</option>').join('') + '</select></label><label class="field">Ваше впечатление<textarea name="comment" required minlength="3" maxlength="1000" placeholder="Расскажите, что вам понравилось в игре.">' + escape(ownReview?.comment || '') + '</textarea></label><div class="form-error" role="alert"></div><button class="btn btn-primary" type="submit">' + (ownReview ? 'Сохранить отзыв' : 'Опубликовать отзыв') + '</button></form>'
+        ? '<h3>' + (ownReview ? 'Изменить свой отзыв' : 'Оставить отзыв') + '</h3><form id="reviewForm" data-id="' + id + '"><label class="field">Оценка<select name="rating">' + [5,4,3,2,1].map(n => '<option value="' + n + '"' + (ownReview?.rating === n ? ' selected' : '') + '>' + stars(n) + ' — ' + n + '</option>').join('') + '</select></label><label class="field">Ваше впечатление<textarea name="comment" required minlength="3" maxlength="1000" placeholder="Расскажите, что вам понравилось в игре.">' + escapeHtml(ownReview?.comment || '') + '</textarea></label><div class="form-error" role="alert"></div><button class="btn btn-primary" type="submit">' + (ownReview ? 'Сохранить отзыв' : 'Опубликовать отзыв') + '</button></form>'
         : '<h3>Отзывы о покупке</h3><p class="muted">Отзыв можно оставить после выдачи заказа с этой игрой.</p>' +
             (state.user ? '' : '<button class="btn btn-primary" data-action="login-here">Войти</button>');
-    app.innerHTML = '<div class="breadcrumb"><a href="#/catalog">Каталог</a><span> / </span><span>' + escape(product.name) + '</span></div>' +
-        '<section class="detail">' + picture(product) + '<div class="detail-copy">' + productMeta(product) + '<h1>' + escape(product.name) + '</h1><p>' + escape(product.short_description) + '</p>' +
-        '<p class="description">' + escape(product.description) + '</p><div class="spec-grid"><div><small>Игроки</small><strong>' + escape(product.players) + '</strong></div><div><small>Длительность</small><strong>' + escape(product.duration) + '</strong></div><div><small>Возраст</small><strong>' + escape(product.age) + '</strong></div></div>' +
-        '<p class="stock-label">' + stockLabel(product.stock) + '</p><div class="detail-buy"><span class="price">' + rub(product.price) + '</span>' +
+    app.innerHTML = '<div class="breadcrumb"><a href="#/catalog">Каталог</a><span> / </span><span>' + escapeHtml(product.name) + '</span></div>' +
+        '<section class="detail">' + renderProductImage(product) + '<div class="detail-copy">' + productMeta(product) + '<h1>' + escapeHtml(product.name) + '</h1><p>' + escapeHtml(product.short_description) + '</p>' +
+        '<p class="description">' + escapeHtml(product.description) + '</p><div class="spec-grid"><div><small>Игроки</small><strong>' + escapeHtml(product.players) + '</strong></div><div><small>Длительность</small><strong>' + escapeHtml(product.duration) + '</strong></div><div><small>Возраст</small><strong>' + escapeHtml(product.age) + '</strong></div></div>' +
+        '<p class="stock-label">' + stockLabel(product.stock) + '</p><div class="detail-buy"><span class="price">' + formatRubles(product.price) + '</span>' +
         buyButton(product, 'Добавить в корзину') + '</div></div></section>' +
         '<h2 class="section-title">Отзывы покупателей (' + reviews.length + ')</h2><section class="review-layout"><div class="panel">' +
-        (reviews.length ? reviews.map(r => '<article class="review-item"><div class="review-header"><div><strong>' + escape(r.name) + '</strong><div class="review-date">' + date(r.created_at) + '</div></div><span class="stars" aria-label="Оценка: ' + r.rating + ' из 5">' + stars(r.rating) + '</span></div><p>' + escape(r.comment) + '</p></article>').join('') : '<p class="muted">Пока нет отзывов. Ваш может стать первым.</p>') +
+        (reviews.length ? reviews.map(r => '<article class="review-item"><div class="review-header"><div><strong>' + escapeHtml(r.name) + '</strong><div class="review-date">' + formatDate(r.created_at) + '</div></div><span class="stars" aria-label="Оценка: ' + r.rating + ' из 5">' + stars(r.rating) + '</span></div><p>' + escapeHtml(r.comment) + '</p></article>').join('') : '<p class="muted">Пока нет отзывов. Ваш может стать первым.</p>') +
         '</div><div class="panel review-form">' + reviewForm + '</div></section>';
 }
 function summaryTotal(total) {
-    return '<div class="summary-line summary-total"><span>Итого</span><strong class="price">' + rub(total) + '</strong></div>';
+    return '<div class="summary-line summary-total"><span>Итого</span><strong class="price">' + formatRubles(total) + '</strong></div>';
 }
 async function cartPage(current) {
     await syncCart();
     if (current !== revision) return;
     const { items, total, count } = state.cart;
     app.innerHTML = '<div class="page-header"><div><h1 class="page-title">Корзина</h1><p class="subheading">Выбрано товаров: ' + count + '</p></div><a class="btn btn-outline" href="#/catalog">Продолжить покупки</a></div>' +
-        (items.length ? '<div class="cart-layout"><div class="cart-list">' + items.map(p => '<article class="panel cart-item"><a href="#/product/' + p.id + '">' + picture(p) + '</a><div><h3><a href="#/product/' + p.id + '">' + escape(p.name) + '</a></h3><p class="muted">' + escape(p.category) + '</p><p>' + rub(p.price) + ' / шт.</p><p class="stock-label">' + stockLabel(p.stock) + '</p></div><div class="cart-controls"><strong>' + rub(p.subtotal) + '</strong><div class="cart-quantity"><button aria-label="Уменьшить количество" data-action="quantity" data-id="' + p.id + '" data-quantity="' + (p.quantity - 1) + '"' + (p.quantity === 1 ? ' disabled' : '') + '>−</button><strong>' + p.quantity + '</strong><button aria-label="Увеличить количество" data-action="quantity" data-id="' + p.id + '" data-quantity="' + (p.quantity + 1) + '"' + (p.quantity >= Math.min(MAX_CART_QUANTITY_PER_PRODUCT, p.stock) ? ' disabled' : '') + '>+</button></div><button class="btn btn-danger btn-small" data-action="remove-cart" data-id="' + p.id + '">Удалить</button></div></article>').join('') +
+        (items.length ? '<div class="cart-layout"><div class="cart-list">' + items.map(p => '<article class="panel cart-item"><a href="#/product/' + p.id + '">' + renderProductImage(p) + '</a><div><h3><a href="#/product/' + p.id + '">' + escapeHtml(p.name) + '</a></h3><p class="muted">' + escapeHtml(p.category) + '</p><p>' + formatRubles(p.price) + ' / шт.</p><p class="stock-label">' + stockLabel(p.stock) + '</p></div><div class="cart-controls"><strong>' + formatRubles(p.subtotal) + '</strong><div class="cart-quantity"><button aria-label="Уменьшить количество" data-action="quantity" data-id="' + p.id + '" data-quantity="' + (p.quantity - 1) + '"' + (p.quantity === 1 ? ' disabled' : '') + '>−</button><strong>' + p.quantity + '</strong><button aria-label="Увеличить количество" data-action="quantity" data-id="' + p.id + '" data-quantity="' + (p.quantity + 1) + '"' + (p.quantity >= Math.min(MAX_CART_QUANTITY_PER_PRODUCT, p.stock) ? ' disabled' : '') + '>+</button></div><button class="btn btn-danger btn-small" data-action="remove-cart" data-id="' + p.id + '">Удалить</button></div></article>').join('') +
         '</div><aside class="panel summary"><h2>Ваш заказ</h2><div class="summary-line"><span>Товаров</span><strong>' + count + '</strong></div>' + summaryTotal(total) + '<a class="btn btn-primary" href="#/checkout">Оформить заказ</a></aside></div>' :
         empty('Корзина пуста', 'Выберите настольную игру в каталоге.'));
 }
@@ -207,13 +207,13 @@ async function checkoutPage(current) {
             <section class="panel"><form id="checkoutForm" data-total="${total}">
                 <h2>Контактные данные</h2>
                 <p class="muted">Заказ сохранится в GameBox. Оплата и доставка в демонстрационной версии не выполняются.</p>
-                <label class="field">Ваше имя<input name="name" class="input" required minlength="2" maxlength="50" autocomplete="name" value="${escape(state.user?.name)}"></label>
-                <label class="field">Электронная почта<input type="email" name="email" class="input" required maxlength="100" autocomplete="email" value="${escape(state.user?.email)}"></label>
+                <label class="field">Ваше имя<input name="name" class="input" required minlength="2" maxlength="50" autocomplete="name" value="${escapeHtml(state.user?.name)}"></label>
+                <label class="field">Электронная почта<input type="email" name="email" class="input" required maxlength="100" autocomplete="email" value="${escapeHtml(state.user?.email)}"></label>
                 <div class="form-error" role="alert"></div>
                 <button class="btn btn-primary" type="submit">Подтвердить заказ</button>
             </form></section>
             <aside class="panel summary"><h2>Ваш заказ</h2>
-                ${items.map(item => `<div class="summary-line"><span>${escape(item.name)} × ${item.quantity}</span><strong>${rub(item.subtotal)}</strong></div>`).join('')}
+                ${items.map(item => `<div class="summary-line"><span>${escapeHtml(item.name)} × ${item.quantity}</span><strong>${formatRubles(item.subtotal)}</strong></div>`).join('')}
                 ${summaryTotal(total)}
             </aside>
         </div>`;
@@ -267,12 +267,12 @@ function authPage(isRegister) {
 function adminForm(product = {}) {
     const editing = Boolean(product.id);
     const rules = PRODUCT_FIELD_RULES;
-    const field = (name, label, value, attrs = '') => '<label class="field">' + label + '<input class="input" name="' + name + '" value="' + escape(value ?? '') + '" ' + attrs + '></label>';
+    const field = (name, label, value, attrs = '') => '<label class="field">' + label + '<input class="input" name="' + name + '" value="' + escapeHtml(value ?? '') + '" ' + attrs + '></label>';
     return '<h2>' + (editing ? 'Редактирование игры' : 'Добавить игру') + '</h2><form id="productForm" data-id="' + (product.id || '') + '" data-stock="' + (product.stock ?? 0) + '">' +
         field('name', 'Название', product.name, `required minlength="${rules.name.minLength}" maxlength="${rules.name.maxLength}"`) +
         '<div class="form-row">' + field('category', 'Категория', product.category, `required minlength="${rules.category.minLength}" maxlength="${rules.category.maxLength}"`) + field('price', 'Цена, ₽', product.price, `type="number" min="${rules.price.min}" max="${rules.price.max}" required`) + '</div>' +
-        `<label class="field">Краткое описание<textarea name="short_description" required minlength="${rules.short_description.minLength}" maxlength="${rules.short_description.maxLength}">` + escape(product.short_description || '') + '</textarea></label>' +
-        `<label class="field">Подробное описание<textarea name="description" required minlength="${rules.description.minLength}" maxlength="${rules.description.maxLength}">` + escape(product.description || '') + '</textarea></label>' +
+        `<label class="field">Краткое описание<textarea name="short_description" required minlength="${rules.short_description.minLength}" maxlength="${rules.short_description.maxLength}">` + escapeHtml(product.short_description || '') + '</textarea></label>' +
+        `<label class="field">Подробное описание<textarea name="description" required minlength="${rules.description.minLength}" maxlength="${rules.description.maxLength}">` + escapeHtml(product.description || '') + '</textarea></label>' +
         '<div class="form-row">' + field('players', 'Количество игроков', product.players, `required maxlength="${rules.players.maxLength}" placeholder="2–4"`) + field('age', 'Возраст', product.age, `required maxlength="${rules.age.maxLength}" placeholder="8+"`) + '</div>' +
         field('duration', 'Длительность', product.duration, `required maxlength="${rules.duration.maxLength}" placeholder="30 мин"`) +
         field('stock', 'Остаток на складе, шт.', product.stock ?? 0, `type="number" min="${rules.stock.min}" max="${rules.stock.max}" required`) +
@@ -287,9 +287,9 @@ function adminNav(active) {
 
 function renderOrderCustomer(order) {
     return `
-        <div class="order-customer"><strong>${escape(order.customer_name)}</strong>
-        <span>${escape(order.customer_email)}</span>
-        <small>${order.user_id ? 'Аккаунт №' + order.user_id + ' · ' + escape(order.account_email) : 'Гостевой заказ'}</small></div>`;
+        <div class="order-customer"><strong>${escapeHtml(order.customer_name)}</strong>
+        <span>${escapeHtml(order.customer_email)}</span>
+        <small>${order.user_id ? 'Аккаунт №' + order.user_id + ' · ' + escapeHtml(order.account_email) : 'Гостевой заказ'}</small></div>`;
 }
 
 function renderOrderStatusForm(order) {
@@ -309,11 +309,11 @@ function orderCard(order, admin) {
     const customer = admin ? renderOrderCustomer(order) : '';
     const statusForm = admin ? renderOrderStatusForm(order) : '';
     return `<details class="panel order-card"${admin && orderFilters.openId === order.id ? ' open' : ''}>
-        <summary><div><h2>Заказ №${order.id}</h2><p class="muted">${date(order.created_at)}</p></div>
-            ${customer}<span class="order-status status-${escape(order.status)}">${escape(orderStatuses[order.status])}</span>
-            <strong class="order-total">${rub(order.total)}</strong></summary>
+        <summary><div><h2>Заказ №${order.id}</h2><p class="muted">${formatDate(order.created_at)}</p></div>
+            ${customer}<span class="order-status status-${escapeHtml(order.status)}">${escapeHtml(orderStatuses[order.status])}</span>
+            <strong class="order-total">${formatRubles(order.total)}</strong></summary>
         <div class="order-details"><h3>Состав заказа</h3>
-            <ul>${order.items.map(item => `<li><span><strong>${escape(item.name)}</strong><small>${item.quantity} шт. × ${rub(item.price)}</small></span><strong>${rub(item.quantity * item.price)}</strong></li>`).join('')}</ul>
+            <ul>${order.items.map(item => `<li><span><strong>${escapeHtml(item.name)}</strong><small>${item.quantity} шт. × ${formatRubles(item.price)}</small></span><strong>${formatRubles(item.quantity * item.price)}</strong></li>`).join('')}</ul>
             ${order.bonus_points > 0 ? '<p class="stock-label">Начислено баллов: ' + order.bonus_points + '</p>' : ''}
             ${statusForm}</div></details>`;
 }
@@ -353,7 +353,7 @@ async function ordersPage(current, admin = false) {
         <header class="page-header"><div><h1 class="page-title">${admin ? 'Управление заказами' : 'Мои заказы'}</h1>
         <p class="subheading">${admin ? 'Заказы покупателей и статусы обработки' : 'История покупок и статусы заказов'}</p></div></header>
         ${admin ? `<div class="panel order-filters">
-            <label class="field">Поиск по заказам<input class="input" type="search" id="orderSearch" placeholder="Номер, имя или почта" value="${escape(orderFilters.search)}"></label>
+            <label class="field">Поиск по заказам<input class="input" type="search" id="orderSearch" placeholder="Номер, имя или почта" value="${escapeHtml(orderFilters.search)}"></label>
             <label class="field">Статус<select id="orderFilter"><option value="">Все статусы</option>
             ${Object.entries(orderStatuses).map(([value, label]) => '<option value="' + value + '">' + label + '</option>').join('')}</select></label>
             <p id="orderCount" class="muted" aria-live="polite"></p>
@@ -379,7 +379,7 @@ async function adminPage(current) {
     const selected = products.find(p => p.id === state.editId);
     app.innerHTML = adminNav('products') + '<div class="page-header"><div><h1 class="page-title">Управление каталогом</h1><p class="subheading">Добавление, редактирование и удаление игр</p></div><button class="btn btn-primary" data-action="new-product">+ Добавить игру</button></div>' +
         '<div class="admin-layout"><section class="panel"><div class="admin-heading"><h2>Товары (' + products.length + ')</h2></div><div class="admin-items">' +
-        (products.length ? products.map(p => '<article class="admin-item">' + picture(p) + '<div><h3>' + escape(p.name) + '</h3><small>ID ' + p.id + ' · ' + escape(p.category) + ' · ' + rub(p.price) + ' · ' + stockLabel(p.stock) + '</small></div><div class="admin-actions"><button class="btn btn-outline btn-small" data-action="edit-product" data-id="' + p.id + '">Изменить</button><button class="btn btn-danger btn-small" data-action="delete-product" data-id="' + p.id + '">Удалить</button></div></article>').join('') : '<p class="muted">Товаров пока нет.</p>') +
+        (products.length ? products.map(p => '<article class="admin-item">' + renderProductImage(p) + '<div><h3>' + escapeHtml(p.name) + '</h3><small>ID ' + p.id + ' · ' + escapeHtml(p.category) + ' · ' + formatRubles(p.price) + ' · ' + stockLabel(p.stock) + '</small></div><div class="admin-actions"><button class="btn btn-outline btn-small" data-action="edit-product" data-id="' + p.id + '">Изменить</button><button class="btn btn-danger btn-small" data-action="delete-product" data-id="' + p.id + '">Удалить</button></div></article>').join('') : '<p class="muted">Товаров пока нет.</p>') +
         '</div></section><section class="panel admin-form" id="adminForm">' + adminForm(selected) + '</section></div>';
 }
 async function render() {
@@ -520,8 +520,8 @@ async function submitCheckout(form, data) {
     updateHeader();
     if (form.isConnected) {
         app.innerHTML = state.user
-            ? empty('Заказ №' + order.id + ' оформлен', 'Сумма заказа — ' + rub(order.total) + '.', '#/orders', 'Мои заказы')
-            : empty('Заказ №' + order.id + ' оформлен', 'Сумма заказа — ' + rub(order.total) + '.');
+            ? empty('Заказ №' + order.id + ' оформлен', 'Сумма заказа — ' + formatRubles(order.total) + '.', '#/orders', 'Мои заказы')
+            : empty('Заказ №' + order.id + ' оформлен', 'Сумма заказа — ' + formatRubles(order.total) + '.');
         app.focus();
     } else toast('Заказ №' + order.id + ' оформлен');
 }
