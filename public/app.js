@@ -266,16 +266,17 @@ function authPage(isRegister) {
 }
 function adminForm(product = {}) {
     const editing = Boolean(product.id);
+    const rules = PRODUCT_FIELD_RULES;
     const field = (name, label, value, attrs = '') => '<label class="field">' + label + '<input class="input" name="' + name + '" value="' + escape(value ?? '') + '" ' + attrs + '></label>';
     return '<h2>' + (editing ? 'Редактирование игры' : 'Добавить игру') + '</h2><form id="productForm" data-id="' + (product.id || '') + '" data-stock="' + (product.stock ?? 0) + '">' +
-        field('name', 'Название', product.name, 'required minlength="2" maxlength="100"') +
-        '<div class="form-row">' + field('category', 'Категория', product.category, 'required minlength="2" maxlength="60"') + field('price', 'Цена, ₽', product.price, 'type="number" min="1" max="1000000" required') + '</div>' +
-        '<label class="field">Краткое описание<textarea name="short_description" required minlength="5" maxlength="250">' + escape(product.short_description || '') + '</textarea></label>' +
-        '<label class="field">Подробное описание<textarea name="description" required minlength="10" maxlength="3000">' + escape(product.description || '') + '</textarea></label>' +
-        '<div class="form-row">' + field('players', 'Количество игроков', product.players, 'required maxlength="30" placeholder="2–4"') + field('age', 'Возраст', product.age, 'required maxlength="15" placeholder="8+"') + '</div>' +
-        field('duration', 'Длительность', product.duration, 'required maxlength="40" placeholder="30 мин"') +
-        field('stock', 'Остаток на складе, шт.', product.stock ?? 0, 'type="number" min="0" max="1000000" required') +
-        field('image', 'Ссылка или путь к фото', product.image, 'maxlength="1000" placeholder="/assets/game-1.jpg"') +
+        field('name', 'Название', product.name, `required minlength="${rules.name.minLength}" maxlength="${rules.name.maxLength}"`) +
+        '<div class="form-row">' + field('category', 'Категория', product.category, `required minlength="${rules.category.minLength}" maxlength="${rules.category.maxLength}"`) + field('price', 'Цена, ₽', product.price, `type="number" min="${rules.price.min}" max="${rules.price.max}" required`) + '</div>' +
+        `<label class="field">Краткое описание<textarea name="short_description" required minlength="${rules.short_description.minLength}" maxlength="${rules.short_description.maxLength}">` + escape(product.short_description || '') + '</textarea></label>' +
+        `<label class="field">Подробное описание<textarea name="description" required minlength="${rules.description.minLength}" maxlength="${rules.description.maxLength}">` + escape(product.description || '') + '</textarea></label>' +
+        '<div class="form-row">' + field('players', 'Количество игроков', product.players, `required maxlength="${rules.players.maxLength}" placeholder="2–4"`) + field('age', 'Возраст', product.age, `required maxlength="${rules.age.maxLength}" placeholder="8+"`) + '</div>' +
+        field('duration', 'Длительность', product.duration, `required maxlength="${rules.duration.maxLength}" placeholder="30 мин"`) +
+        field('stock', 'Остаток на складе, шт.', product.stock ?? 0, `type="number" min="${rules.stock.min}" max="${rules.stock.max}" required`) +
+        field('image', 'Ссылка или путь к фото', product.image, `maxlength="${rules.image.maxLength}" placeholder="/assets/game-1.jpg"`) +
         '<div class="form-error" role="alert"></div><div class="form-actions"><button type="submit" class="btn btn-primary">' + (editing ? 'Сохранить изменения' : 'Создать товар') + '</button>' + (editing ? '<button type="button" class="btn btn-outline" data-action="new-product">Отмена</button>' : '') + '</div></form>';
 }
 function adminNav(active) {
