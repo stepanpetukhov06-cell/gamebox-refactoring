@@ -37,12 +37,15 @@ npm start
 | `public/` | Интерфейс магазина и изображения игр |
 | `server.js` | HTTP-сервер и API |
 | `database.js` и `schema.sql` | Инициализация базы, схема и начальные данные |
+| `catalog-bootstrap.js` | Начальное заполнение каталога и перенос старых изображений |
+| `cart-store.js` | Хранение гостевых корзин и корзин аккаунтов |
 | `order-status.js` | Допустимые переходы между статусами заказа |
+| `public/product-field-rules.js` | Общие ограничения полей товара для браузера и сервера |
 | `tests/api.test.js` | Интеграционный тест API |
 
 ## Диаграммы классов
 
-GameBox написан преимущественно на функциях. На диаграммах `«module»` обозначает файл с функциями, а `«record»` — структуру данных. `HttpError` — класс JavaScript. Диаграмма показывает основные связи между интерфейсом, API, каталогом и заказами.
+GameBox написан преимущественно на функциях. На диаграммах `«module»` обозначает JavaScript-модуль, а `«record»` — структуру данных. `HttpError` и `Cart` — классы JavaScript.
 
 ### Было
 
@@ -116,6 +119,119 @@ classDiagram
 ```
 
 [Исходники версии «Было»](https://github.com/stepanpetukhov06-cell/gamebox-refactoring/tree/4bdc1a4117f92f3dca412a42f568b7131d88d906)
+
+### Стало
+
+Диаграмма соответствует версии `cce7590`.
+
+```mermaid
+classDiagram
+    direction TB
+
+    class Client["public/app.js"] {
+        <<module>>
+        render()
+        adminForm(product)
+        orderCard(order, admin)
+        renderProductCard(product)
+    }
+    class Server["server.js"] {
+        <<module>>
+        api(req, res, url)
+        checkoutOrder(req, res)
+        handleCartRequest(req, res, method, match)
+        handleAdminRequest(req, res, method, route)
+        productData(data)
+    }
+    class Database["database.js"] {
+        <<module>>
+        openDatabase(filename)
+        withTransaction(db, begin, run)
+    }
+    class Catalog["catalog-bootstrap.js"] {
+        <<module>>
+        demoProducts
+        seedDemoCatalog(db)
+        localizeCatalogImages(db, withTransaction)
+    }
+    class FieldRules["product-field-rules.js"] {
+        <<module>>
+        PRODUCT_FIELD_RULES
+    }
+    class Cart {
+        +forAccount(db, userId)
+        +forGuest(db, sessionKey)
+        +read()
+        +add(productId, quantity)
+        +setQuantity(productId, quantity)
+        +remove(productId)
+        +clear()
+    }
+    class StatusModule["order-status.js"] {
+        <<module>>
+        findOrderStatus(id)
+    }
+    class OrderStatus["Статус заказа"] {
+        <<record>>
+        id
+        allowedNext
+        restocksReservedItems
+    }
+    class HttpError {
+        +status
+        +message
+    }
+    class Error {
+        <<JavaScript>>
+    }
+    class Product["Игра"] {
+        <<record>>
+        id
+        name
+        category
+        price
+        stock
+    }
+    class Order["Заказ"] {
+        <<record>>
+        id
+        user_id
+        status
+        total
+        items
+    }
+    class OrderItem["Позиция заказа"] {
+        <<record>>
+        name
+        quantity
+        price
+    }
+
+    Client ..> Server : вызывает API по HTTP
+    Client ..> FieldRules : настраивает форму
+    Server ..> FieldRules : проверяет запрос
+    Server ..> Database : открывает базу
+    Database ..> Catalog : заполняет и обновляет каталог
+    Catalog ..> Product : сохраняет игры
+    Server ..> Cart : читает и меняет корзину
+    Cart ..> Product : читает данные игр
+    Server ..> HttpError : формирует ошибки API
+    Error <|-- HttpError
+    Server ..> StatusModule : ищет статус
+    StatusModule --> OrderStatus : хранит правила переходов
+    Server ..> Order : собирает и оформляет заказы
+    Order --> "1" OrderStatus : хранит код статуса
+    Order "1" *-- "0..*" OrderItem : содержит
+```
+
+[Исходники версии «Стало»](https://github.com/stepanpetukhov06-cell/gamebox-refactoring/tree/cce75904b2dd39565a5d1ca4645363015943e03b)
+
+| Участок | Было | Стало |
+| --- | --- | --- |
+| Корзина | Обработчики HTTP напрямую обращались к таблицам корзины | Класс `Cart` скрывает таблицы и ключ владельца |
+| Начальный каталог | Заполнение и перенос старых изображений находились в модуле запуска базы | `database.js` вызывает специализированный `catalog-bootstrap.js` |
+| Ограничения товара | Форма и сервер задавали допустимые значения отдельно | Оба используют `product-field-rules.js` |
+| Статусы заказа | Переходы и возврат остатков описывались в разных проверках | Объекты статусов связывают код с переходами и правилом возврата |
 
 [Структура карточки заказа до и после рефакторинга](docs/order-card.md)
 
