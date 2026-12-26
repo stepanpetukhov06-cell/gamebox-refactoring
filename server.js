@@ -4,13 +4,13 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { openDatabase, hashPassword, verifyPassword, withTransaction } = require('./database');
 const { completed: completedOrderStatus, findOrderStatus } = require('./order-status');
+const { Cart, MAX_CART_QUANTITY_PER_PRODUCT } = require('./cart-store');
 
 const db = openDatabase();
 const PUBLIC = path.resolve(__dirname, 'public');
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '127.0.0.1';
 const SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
-const MAX_CART_QUANTITY_PER_PRODUCT = 99;
 const RUBLES_PER_BONUS_POINT = 20;
 
 class HttpError extends Error {
@@ -33,9 +33,7 @@ function newSession(req, res, userId = null) {
     db.exec('BEGIN IMMEDIATE');
     try {
         if (userId && old && !old.user_id) {
-            db.prepare(`INSERT INTO cart_items (user_id, product_id, quantity)
-                SELECT ?, product_id, quantity FROM guest_cart_items WHERE session_key = ?
-                ON CONFLICT(user_id, product_id) DO UPDATE SET quantity = MIN(${MAX_CART_QUANTITY_PER_PRODUCT}, quantity + excluded.quantity)`).run(userId, old.token_hash);
+            Cart.mergeGuestIntoAccount(db, old.token_hash, userId);
         }
         if (old) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(old.token_hash);
         db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
@@ -107,12 +105,6 @@ function getProduct(id) {
     if (!item) fail(404, 'Игра не найдена.');
     return item;
 }
-const accountCart = { table: 'cart_items', key: 'user_id' };
-const guestCart = { table: 'guest_cart_items', key: 'session_key' };
-function getCart(owner, { table, key }) {
-    const items = owner == null ? [] : db.prepare(`SELECT p.*, c.quantity, p.price * c.quantity AS subtotal FROM ${table} c JOIN products p ON p.id=c.product_id WHERE c.${key}=? ORDER BY p.id`).all(owner);
-    return { items, total: items.reduce((sum, item) => sum + item.subtotal, 0), count: items.reduce((sum, item) => sum + item.quantity, 0) };
-}
 function canReview(userId, productId) {
     return Boolean(userId && db.prepare(`SELECT 1 FROM orders o
         JOIN order_items i ON i.order_id = o.id
@@ -154,10 +146,9 @@ async function checkoutOrder(req, res) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Укажите корректный адрес почты.');
     const s = session(req);
     const userId = s?.user_id ?? null;
-    const target = userId ? accountCart : guestCart;
-    const owner = userId ?? s?.token_hash;
+    const cart = userId ? Cart.forAccount(db, userId) : Cart.forGuest(db, userId ?? s?.token_hash);
     const order = withTransaction(db, 'BEGIN IMMEDIATE', () => {
-        const { items, total } = getCart(owner, target);
+        const { items, total } = cart.read();
         if (!items.length) fail(409, 'Добавьте игры в корзину.');
         if (data.total !== total) fail(409, 'Сумма изменилась. Проверьте корзину перед оформлением.');
         const reserve = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?');
@@ -170,7 +161,7 @@ async function checkoutOrder(req, res) {
         const id = Number(result.lastInsertRowid);
         const addItem = db.prepare('INSERT INTO order_items (order_id, product_id, name, quantity, price) VALUES (?, ?, ?, ?, ?)');
         for (const item of items) addItem.run(id, item.id, item.name, item.quantity, item.price);
-        db.prepare(`DELETE FROM ${target.table} WHERE ${target.key}=?`).run(owner);
+        cart.clear();
         return { id, total };
     });
     return send(res, 201, { order });
@@ -179,33 +170,28 @@ async function checkoutOrder(req, res) {
 async function handleCartRequest(req, res, method, match) {
     const data = method === 'POST' || method === 'PUT' ? await body(req) : null;
     const isGuest = match[1] === 'guest-cart';
-    const target = isGuest ? guestCart : accountCart;
-    const { table, key } = target;
     const existingSession = isGuest ? session(req) : null;
     if (existingSession?.user_id) fail(409, 'Обновите страницу для работы с корзиной аккаунта.');
-    let owner = isGuest ? existingSession?.token_hash : requireUser(req).id;
+    let cart = isGuest ? Cart.forGuest(db, existingSession?.token_hash) : Cart.forAccount(db, requireUser(req).id);
     if (method === 'POST') {
         const id = integer(data.product_id, 'Товар', 1, Number.MAX_SAFE_INTEGER);
         const quantity = integer(data.quantity ?? 1, 'Количество', 1, MAX_CART_QUANTITY_PER_PRODUCT);
         const product = getProduct(id);
-        const existing = owner == null ? 0 : db.prepare(`SELECT quantity FROM ${table} WHERE ${key} = ? AND product_id = ?`).get(owner, id)?.quantity ?? 0;
+        const existing = cart.quantityOf(id);
         if (existing + quantity > product.stock) fail(409, 'Доступно экземпляров: ' + product.stock + '.');
-        owner ??= newSession(req, res).token_hash;
-        const result = db.prepare(`INSERT INTO ${table} (${key}, product_id, quantity) VALUES (?, ?, ?)
-            ON CONFLICT(${key}, product_id) DO UPDATE SET quantity = quantity + excluded.quantity
-            WHERE quantity + excluded.quantity <= ${MAX_CART_QUANTITY_PER_PRODUCT}`).run(owner, id, quantity);
-        if (!result.changes) fail(400, 'В корзине не может быть больше ' + MAX_CART_QUANTITY_PER_PRODUCT + ' экземпляров одной игры.');
+        if (!cart.hasOwner) cart = Cart.forGuest(db, newSession(req, res).token_hash);
+        if (!cart.add(id, quantity)) fail(400, 'В корзине не может быть больше ' + MAX_CART_QUANTITY_PER_PRODUCT + ' экземпляров одной игры.');
     } else if (method === 'PUT') {
         const quantity = integer(data.quantity, 'Количество', 1, MAX_CART_QUANTITY_PER_PRODUCT);
         const id = Number(match[2]);
-        const item = owner == null ? null : db.prepare(`SELECT c.quantity, p.stock FROM ${table} c JOIN products p ON p.id = c.product_id WHERE c.${key} = ? AND c.product_id = ?`).get(owner, id);
+        const item = cart.itemWithStock(id);
         if (!item) fail(404, 'Игра отсутствует в корзине.');
         if (quantity > item.stock && quantity > item.quantity) fail(409, 'Доступно экземпляров: ' + item.stock + '.');
-        db.prepare(`UPDATE ${table} SET quantity=? WHERE ${key}=? AND product_id=?`).run(quantity, owner, id);
-    } else if (method === 'DELETE' && owner != null) {
-        db.prepare(`DELETE FROM ${table} WHERE ${key}=? AND product_id=?`).run(owner, Number(match[2]));
+        cart.setQuantity(id, quantity);
+    } else if (method === 'DELETE') {
+        cart.remove(Number(match[2]));
     }
-    return send(res, 200, getCart(owner, target));
+    return send(res, 200, cart.read());
 }
 
 async function handleAdminRequest(req, res, method, route) {
