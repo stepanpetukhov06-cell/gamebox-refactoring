@@ -114,14 +114,14 @@ function selectCatalogProducts(products, { category, search, sort }) {
     if (compare) visible.sort(compare);
     return visible;
 }
-function filterCatalog() {
-    const products = selectCatalogProducts(state.products, catalogFilters);
+function filterCatalog(filters) {
+    const products = selectCatalogProducts(state.products, filters);
     const grid = document.querySelector('#productGrid');
     if (!grid) return;
     grid.innerHTML = products.length ? products.map(renderProductCard).join('') : '<div class="empty"><h2>Игры не найдены</h2><p>Попробуйте изменить поиск или категорию.</p></div>';
     document.querySelector('#resultCount').textContent = 'Найдено игр: ' + products.length;
     for (const button of document.querySelectorAll('[data-action="filter"]')) {
-        const active = button.dataset.category === catalogFilters.category;
+        const active = button.dataset.category === filters.category;
         button.classList.toggle('active', active);
         button.setAttribute('aria-pressed', String(active));
     }
@@ -150,20 +150,20 @@ async function home(current) {
         <div class="product-grid">${products.slice(0, 4).map(renderProductCard).join('')}</div>
     </section>`;
 }
-async function catalog(current) {
+async function catalog(current, filters) {
     const data = await api('/products');
     if (current !== revision) return;
     state.products = data.products;
     const categories = ['Все игры', ...new Set(data.products.map(p => p.category))];
-    if (!categories.includes(catalogFilters.category)) catalogFilters.category = 'Все игры';
+    if (!categories.includes(filters.category)) filters.category = 'Все игры';
     app.innerHTML = '<section><div class="page-header catalog-page-header"><div><h1 class="page-title">Каталог игр</h1><p class="subheading" id="resultCount" aria-live="polite"></p></div></div>' +
         '<div class="filters"><div class="chips">' + categories.map(c => '<button class="chip" data-action="filter" data-category="' + escapeHtml(c) + '">' + escapeHtml(c) + '</button>').join('') + '</div>' +
-        '<div class="search"><input class="input" type="search" id="searchInput" placeholder="Найти игру…" value="' + escapeHtml(catalogFilters.search) + '" aria-label="Поиск игр"><select id="sortInput" aria-label="Сортировка"><option value="default">По умолчанию</option><option value="price-asc">Сначала дешевле</option><option value="price-desc">Сначала дороже</option><option value="rating">По рейтингу</option></select></div></div>' +
+        '<div class="search"><input class="input" type="search" id="searchInput" placeholder="Найти игру…" value="' + escapeHtml(filters.search) + '" aria-label="Поиск игр"><select id="sortInput" aria-label="Сортировка"><option value="default">По умолчанию</option><option value="price-asc">Сначала дешевле</option><option value="price-desc">Сначала дороже</option><option value="rating">По рейтингу</option></select></div></div>' +
         '<div id="productGrid" class="product-grid"></div></section>';
-    document.querySelector('#sortInput').value = catalogFilters.sort;
-    document.querySelector('#searchInput').addEventListener('input', event => { catalogFilters.search = event.target.value; filterCatalog(); });
-    document.querySelector('#sortInput').addEventListener('change', event => { catalogFilters.sort = event.target.value; filterCatalog(); });
-    filterCatalog();
+    document.querySelector('#sortInput').value = filters.sort;
+    document.querySelector('#searchInput').addEventListener('input', event => { filters.search = event.target.value; filterCatalog(filters); });
+    document.querySelector('#sortInput').addEventListener('change', event => { filters.sort = event.target.value; filterCatalog(filters); });
+    filterCatalog(filters);
 }
 async function productPage(id, current) {
     const { product, reviews, can_review } = await api('/products/' + id);
@@ -399,7 +399,7 @@ async function render() {
                 await home(current);
                 break;
             case 'catalog':
-                await catalog(current);
+                await catalog(current, catalogFilters);
                 break;
             case 'cart':
                 await cartPage(current);
@@ -453,7 +453,7 @@ document.addEventListener('click', async event => {
     if (!button || button.disabled) return;
     const action = button.dataset.action;
     const id = Number(button.dataset.id);
-    if (action === 'filter') { catalogFilters.category = button.dataset.category; filterCatalog(); return; }
+    if (action === 'filter') { catalogFilters.category = button.dataset.category; filterCatalog(catalogFilters); return; }
     if (action === 'captcha') { captcha(); return; }
     if (action === 'login-here') { loginRequired(); return; }
     if (action === 'edit-product' || action === 'new-product') {
