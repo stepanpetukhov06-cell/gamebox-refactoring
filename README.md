@@ -122,7 +122,7 @@ classDiagram
 
 ### Стало
 
-Диаграмма соответствует версии `819ff25`.
+Диаграмма соответствует версии `f1a5224`.
 
 ```mermaid
 classDiagram
@@ -134,6 +134,7 @@ classDiagram
         adminForm(product)
         orderCard(order, admin)
         renderProductCard(product)
+        catalog(current, filters)
         selectCatalogProducts(products, filters)
     }
     class Server["server.js"] {
@@ -225,7 +226,7 @@ classDiagram
     Order "1" *-- "0..*" OrderItem : содержит
 ```
 
-[Исходники версии «Стало»](https://github.com/stepanpetukhov06-cell/gamebox-refactoring/tree/819ff2565ebd87ff88a362435c5485efc7f6248b)
+[Исходники версии «Стало»](https://github.com/stepanpetukhov06-cell/gamebox-refactoring/tree/f1a5224823550be6912022bcc7d5a56c5f3f1551)
 
 | Участок | Было | Стало |
 | --- | --- | --- |
